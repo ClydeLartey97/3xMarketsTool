@@ -1,8 +1,7 @@
 "use client";
 /**
- * The hero zone: input bar + three bubbles + sticky follow-down strip.
- * This is the first thing a user sees on a market page, and it stays
- * present (in compact form) as they scroll through the evidence beneath.
+ * Position inputs, the Risk / Likely / Upside row, and the sticky summary
+ * bar that takes over once the row scrolls away.
  *
  * The component owns the assessment state and pushes it back to the
  * parent via `onAssessmentChange` so downstream panels (chart overlay,
@@ -59,25 +58,12 @@ export function MarketHero({
     onAssessmentChange?.({ data, loading, inputs });
   }, [data, loading, inputs, onAssessmentChange]);
 
-  // Scroll choreography for the three-number panel:
-  //   1. Dissolve — as the page leaves the top the panel eases out (fade +
-  //      gentle scale-down + slight lift) rather than just scrolling away.
-  //      Driven from one rAF loop off a passive scroll listener; gated
-  //      behind prefers-reduced-motion.
-  //   2. Hand-off — the sticky side rail appears ONLY once the panel has
-  //      scrolled out of view (its bottom edge tucks under the app nav).
-  //      This uses an IntersectionObserver rather than the scroll loop so it
-  //      is correct on first paint, after restored scroll positions, and in
-  //      browsers that throttle rAF — the two states can never show together.
+  // Show the sticky summary bar only once the stat row has scrolled
+  // under the app header.
   useEffect(() => {
     const el = bubblesRef.current;
     if (!el || typeof window === "undefined") return;
-    const allowMotion = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const START = 40; // grace before the dissolve begins
-    const END = 280; // fully dissolved by here
-    const NAV = 72; // ~app nav height; the panel counts as gone above this line
-
+    const NAV = 44;
     const observer = new IntersectionObserver(
       ([entry]) => {
         const gone = !entry.isIntersecting && entry.boundingClientRect.bottom <= NAV;
@@ -86,34 +72,7 @@ export function MarketHero({
       { rootMargin: `-${NAV}px 0px 0px 0px`, threshold: 0 },
     );
     observer.observe(el);
-
-    let raf = 0;
-    const render = () => {
-      raf = 0;
-      const raw = (window.scrollY - START) / (END - START);
-      const p = Math.min(1, Math.max(0, raw));
-      // ease-in-out cubic — gentle at both ends.
-      const eased = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      el.style.opacity = String(1 - eased);
-      el.style.transform = `translateY(${(-eased * 18).toFixed(2)}px) scale(${(1 - eased * 0.06).toFixed(4)})`;
-      el.style.pointerEvents = eased > 0.9 ? "none" : "";
-    };
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(render);
-    };
-    if (allowMotion) {
-      render();
-      window.addEventListener("scroll", onScroll, { passive: true });
-      window.addEventListener("resize", onScroll, { passive: true });
-    }
-    return () => {
-      observer.disconnect();
-      if (allowMotion) {
-        window.removeEventListener("scroll", onScroll);
-        window.removeEventListener("resize", onScroll);
-      }
-      if (raf) cancelAnimationFrame(raf);
-    };
+    return () => observer.disconnect();
   }, []);
 
   const handleEdit = useCallback(() => {
@@ -146,7 +105,7 @@ export function MarketHero({
         onEdit={handleEdit}
       />
 
-      <section className="space-y-5">
+      <section className="space-y-3">
         <div ref={inputAnchorRef}>
           <TradeInputBar
             marketId={marketId}
@@ -156,11 +115,7 @@ export function MarketHero({
           />
         </div>
 
-        <div
-          ref={bubblesRef}
-          className="relative"
-          style={{ willChange: "transform, opacity", transformOrigin: "center" }}
-        >
+        <div ref={bubblesRef}>
           {isDegraded ? (
             <DegradedNotice />
           ) : (
@@ -168,10 +123,10 @@ export function MarketHero({
           )}
         </div>
 
-        <div className="flex flex-col items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <CalibrationBadge marketId={marketId} />
-          <p className="max-w-md text-center text-[11px] leading-relaxed text-ink/40">
-            Modelled distributions, not realised outcomes. Educational tool — not financial advice.
+          <p className="text-[12px] text-ink/45">
+            {data?.n_paths ? `${data.n_paths.toLocaleString("en-GB")} simulated price paths. ` : ""}Not financial advice.
           </p>
         </div>
       </section>
@@ -181,12 +136,9 @@ export function MarketHero({
 
 function DegradedNotice() {
   return (
-    <div className="mx-auto max-w-xl rounded-2xl border border-price-warn/30 bg-price-warn/10 p-6 text-center">
-      <p className="eyebrow text-[10px] text-price-warn">Data degraded</p>
-      <p className="mt-2 text-sm leading-relaxed text-ink/70">
-        This market doesn&apos;t have enough real price data in the selected window to produce a
-        trustworthy read. The numbers are hidden until the feed catches up.
-      </p>
+    <div className="border border-price-warn/40 px-4 py-3 text-[13px] text-ink/75">
+      Not enough recent price data for this market. Risk figures are hidden until the feed
+      catches up.
     </div>
   );
 }

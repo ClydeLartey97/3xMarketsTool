@@ -2,7 +2,7 @@ import { NewsSource } from "@/types/domain";
 
 export function SourceNetwork({ sources }: { sources: NewsSource[] }) {
   return (
-    <section className="rounded-[1.8rem] border border-white/70 bg-white/88 p-6 shadow-panel">
+    <section className="rounded-lg border border-white/70 bg-white/88 p-6">
       <div className="mb-5 flex items-center justify-between gap-4">
         <div>
           <p className="eyebrow text-xs text-slate/60">Reputable Source Network</p>
@@ -19,7 +19,7 @@ export function SourceNetwork({ sources }: { sources: NewsSource[] }) {
             href={source.url}
             target="_blank"
             rel="noreferrer"
-            className="rounded-[1.3rem] border border-slate/10 bg-[#f7fafc] p-4 transition hover:border-slate/20 hover:bg-white"
+            className="rounded-lg border border-slate/10 bg-[#f7fafc] p-4 transition hover:border-slate/20 hover:bg-white"
           >
             <div className="flex items-center justify-between gap-3">
               <p className="text-base font-semibold text-slate">{source.name}</p>

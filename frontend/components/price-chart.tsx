@@ -145,14 +145,14 @@ export function PriceChart({
       timezone: timezoneLabel,
       styles: {
         grid: {
-          horizontal: { color: "rgba(120,140,165,0.10)" },
-          vertical: { color: "rgba(120,140,165,0.06)" },
+          horizontal: { color: "rgba(128,128,128,0.10)" },
+          vertical: { color: "rgba(128,128,128,0.06)" },
         },
         candle: {
           tooltip: { showRule: TooltipShowRule.FollowCross, showType: TooltipShowType.Rect },
           priceMark: {
-            high: { color: "#dce8ff" },
-            low: { color: "#dce8ff" },
+            high: { color: "#8a8f98" },
+            low: { color: "#8a8f98" },
             last: {
               upColor: "rgba(34, 197, 94, 0.85)",
               downColor: "rgba(239, 68, 68, 0.85)",
@@ -160,45 +160,45 @@ export function PriceChart({
             },
           },
           bar: {
-            upColor: "#22c55e",
-            downColor: "#ef4444",
-            noChangeColor: "#94a3b8",
-            upBorderColor: "#22c55e",
-            downBorderColor: "#ef4444",
-            noChangeBorderColor: "#94a3b8",
-            upWickColor: "#22c55e",
-            downWickColor: "#ef4444",
-            noChangeWickColor: "#94a3b8",
+            upColor: "#3fa66b",
+            downColor: "#d25555",
+            noChangeColor: "#8a8f98",
+            upBorderColor: "#3fa66b",
+            downBorderColor: "#d25555",
+            noChangeBorderColor: "#8a8f98",
+            upWickColor: "#3fa66b",
+            downWickColor: "#d25555",
+            noChangeWickColor: "#8a8f98",
           },
           area: {
-            lineColor: "#5eead4",
-            lineSize: 2,
+            lineColor: "#4f86c6",
+            lineSize: 1.5,
             value: "close",
             backgroundColor: [
-              { offset: 0, color: "rgba(94, 234, 212, 0.35)" },
-              { offset: 1, color: "rgba(94, 234, 212, 0.0)" },
+              { offset: 0, color: "rgba(79, 134, 198, 0)" },
+              { offset: 1, color: "rgba(79, 134, 198, 0)" },
             ],
           },
         },
         crosshair: {
           horizontal: {
-            line: { color: "rgba(180, 200, 225, 0.55)", dashedValue: [4, 6] },
-            text: { backgroundColor: "#0d1622", color: "#e2e8f0", borderColor: "#334155" },
+            line: { color: "rgba(128,128,128,0.6)", dashedValue: [4, 6] },
+            text: { backgroundColor: "#2a2d32", color: "#e2e8f0", borderColor: "#3a3e44" },
           },
           vertical: {
-            line: { color: "rgba(180, 200, 225, 0.55)", dashedValue: [4, 6] },
-            text: { backgroundColor: "#0d1622", color: "#e2e8f0", borderColor: "#334155" },
+            line: { color: "rgba(128,128,128,0.6)", dashedValue: [4, 6] },
+            text: { backgroundColor: "#2a2d32", color: "#e2e8f0", borderColor: "#3a3e44" },
           },
         },
         xAxis: {
-          axisLine: { color: "rgba(120,140,165,0.35)" },
-          tickText: { color: "#94a3b8" },
-          tickLine: { color: "rgba(120,140,165,0.35)" },
+          axisLine: { color: "rgba(128,128,128,0.35)" },
+          tickText: { color: "#8a8f98" },
+          tickLine: { color: "rgba(128,128,128,0.35)" },
         },
         yAxis: {
-          axisLine: { color: "rgba(120,140,165,0.35)" },
-          tickText: { color: "#94a3b8" },
-          tickLine: { color: "rgba(120,140,165,0.35)" },
+          axisLine: { color: "rgba(128,128,128,0.35)" },
+          tickText: { color: "#8a8f98" },
+          tickLine: { color: "rgba(128,128,128,0.35)" },
         },
       },
     });
@@ -253,8 +253,8 @@ export function PriceChart({
       ],
       styles: {
         rectangle: {
-          color: "rgba(94, 234, 212, 0.08)",
-          borderColor: "rgba(94, 234, 212, 0.35)",
+          color: "rgba(128, 128, 128, 0.06)",
+          borderColor: "rgba(128, 128, 128, 0.4)",
           borderSize: 1,
           borderStyle: "dashed",
         },
@@ -359,7 +359,7 @@ export function PriceChart({
   };
 
   return (
-    <div className="rounded-2xl border border-seam bg-surface p-3">
+    <div className="rounded-2xl border border-seam p-3">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="flex rounded-lg border border-seam bg-bg p-0.5">
           {([CandleType.Area, CandleType.CandleSolid, CandleType.Ohlc] as ChartType[]).map((t) => (

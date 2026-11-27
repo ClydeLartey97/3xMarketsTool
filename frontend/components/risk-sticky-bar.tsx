@@ -1,19 +1,14 @@
 "use client";
 /**
- * Right-rail bubble stack. When the hero scrolls out of view, three
- * smaller bubbles slide in from the right edge of the viewport,
- * vertically stacked, so the user never loses sight of their Risk /
- * Likely / Upside while reading the evidence below.
- *
- * The "Edit" affordance scrolls back to the hero and re-focuses the
- * input bar. On mobile (< sm) we fall back to a slim top-bar collapsed
- * sheet because a side rail eats too much horizontal width on phones.
+ * Summary bar pinned under the app header once the Risk / Likely / Upside
+ * row has scrolled away. "Edit" scrolls back up and focuses the inputs.
+ * On phones it collapses to a single line that expands on tap.
  */
 import { useState } from "react";
 
 import type { RiskAssessment } from "@/lib/api";
 
-const APP_NAV_HEIGHT_PX = 60; // matches the sticky header in app-shell.tsx
+const APP_NAV_HEIGHT_PX = 44; // matches the sticky header in app-shell.tsx
 
 export type RiskStickyBarProps = {
   visible: boolean;
@@ -51,53 +46,38 @@ export function RiskStickyBar({
 
   return (
     <>
-      {/* Desktop / tablet: right-rail vertical bubble stack */}
-      <aside
+      <div
         aria-hidden={!visible}
-        aria-label="Risk read"
-        className={`fixed right-4 z-40 hidden flex-col items-center gap-3 transition-all duration-300 ease-out sm:flex ${
-          visible ? "translate-x-0 opacity-100" : "translate-x-[140%] opacity-0 pointer-events-none"
+        aria-label="Position summary"
+        className={`fixed inset-x-0 z-40 hidden border-b border-seam bg-bg sm:block ${
+          visible ? "" : "pointer-events-none invisible"
         }`}
-        style={{ top: APP_NAV_HEIGHT_PX + 24 }}
+        style={{ top: APP_NAV_HEIGHT_PX }}
       >
-        <div className="mb-1 flex flex-col items-center gap-0.5">
-          <span className="rounded-md bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-ink/55">
-            {marketCode}
-          </span>
-          <span className="max-w-[120px] truncate text-center text-[10px] text-ink/45">
-            {marketName}
-          </span>
+        <div className="mx-auto flex h-9 max-w-[1440px] items-center gap-6 px-6 text-[13px]">
+          <span className="truncate text-ink/70">{marketName}</span>
+          <SummaryValue label="Risk" value={risk} tone="text-price-dn" />
+          <SummaryValue
+            label="Likely"
+            value={likely}
+            tone={likelyTone === "up" ? "text-price-up" : "text-price-dn"}
+          />
+          <SummaryValue label="Upside" value={upside} tone="text-price-up" />
+          <button
+            type="button"
+            onClick={onEdit}
+            title="Edit position"
+            className="ml-auto h-6 rounded border border-seam px-2 text-[12px] text-ink/70 hover:border-seam-hi hover:text-ink"
+          >
+            Edit
+          </button>
         </div>
-
-        <MiniBubble label="Risk" value={risk} tone="text-price-dn" loading={loading} />
-        <MiniBubble
-          label="Likely"
-          value={likely}
-          tone={likelyTone === "up" ? "text-price-up" : "text-price-dn"}
-          loading={loading}
-        />
-        <MiniBubble label="Upside" value={upside} tone="text-price-up" loading={loading} />
-
-        <button
-          type="button"
-          onClick={onEdit}
-          title="Jump back to inputs"
-          className="mt-1 rounded-full border border-seam bg-surface px-3 py-1.5 text-xs font-medium text-ink/60 shadow-sm transition hover:border-seam-hi hover:text-ink"
-        >
-          Edit
-        </button>
-        <p
-          title="Modelled distributions, not realised outcomes. Educational tool — not financial advice."
-          className="text-center text-[10px] text-ink/30"
-        >
-          Modelled · not advice
-        </p>
-      </aside>
+      </div>
 
       {/* Mobile (< sm): slim top bar that can expand to a sheet */}
       <div
         aria-hidden={!visible}
-        className={`fixed inset-x-0 z-40 border-b border-seam bg-surface/95 backdrop-blur-md transition-transform duration-200 ease-out sm:hidden ${
+        className={`fixed inset-x-0 z-40 border-b border-seam bg-bg sm:hidden ${
           visible ? "translate-y-0" : "-translate-y-full"
         }`}
         style={{ top: APP_NAV_HEIGHT_PX }}
@@ -107,7 +87,7 @@ export function RiskStickyBar({
           onClick={() => setMobileExpandRequested((v) => !v)}
           className="flex w-full items-center gap-3 px-4 py-2 text-left"
         >
-          <span className="rounded-md bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-ink/55">
+          <span className="font-mono text-[12px] text-ink/55">
             {marketCode}
           </span>
           <span className="inline-flex items-baseline gap-1.5">
@@ -126,7 +106,7 @@ export function RiskStickyBar({
             <button
               type="button"
               onClick={onEdit}
-              className="mt-2 w-full rounded-md border border-seam bg-bg px-3 py-1.5 text-xs font-medium text-ink/65"
+              className="mt-2 w-full rounded border border-seam px-3 py-1.5 text-[12px] text-ink/70"
             >
               Edit inputs
             </button>
@@ -137,30 +117,12 @@ export function RiskStickyBar({
   );
 }
 
-// Colour lives only in the number — the circle itself stays neutral,
-// using the shared `.orb` treatment from the hero bubbles.
-function MiniBubble({
-  label,
-  value,
-  tone,
-  loading,
-}: {
-  label: string;
-  value: string;
-  tone: string;
-  loading: boolean;
-}) {
+function SummaryValue({ label, value, tone }: { label: string; value: string; tone: string }) {
   return (
-    <div
-      className={`orb flex h-[88px] w-[88px] flex-col items-center justify-center rounded-full ${
-        loading ? "animate-pulse" : ""
-      }`}
-    >
-      <span className="mb-0.5 text-[10px] font-medium text-ink/45">{label}</span>
-      <span className={`font-mono text-[13px] font-semibold tabular-nums leading-tight ${tone}`}>
-        {value}
-      </span>
-    </div>
+    <span className="inline-flex items-baseline gap-1.5">
+      <span className="text-[12px] text-ink/50">{label}</span>
+      <span className={`font-mono tabular-nums ${tone}`}>{value}</span>
+    </span>
   );
 }
 
@@ -175,7 +137,7 @@ function CompactCell({
 }) {
   const toneClass = tone === "up" ? "text-price-up" : "text-price-dn";
   return (
-    <div className="rounded-lg border border-seam bg-bg px-2.5 py-1.5 text-center">
+    <div className="px-1 py-1 text-center">
       <p className="text-[11px] font-medium text-ink/45">{label}</p>
       <p className={`mt-0.5 text-sm font-semibold tabular-nums ${toneClass}`}>{value}</p>
     </div>

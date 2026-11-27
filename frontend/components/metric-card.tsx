@@ -14,7 +14,7 @@ const toneMap = {
 
 export function MetricCard({ label, value, tone = "default", helper }: MetricCardProps) {
   return (
-    <article className="rounded-[1.6rem] border border-white/60 bg-white/80 p-5 shadow-panel">
+    <article className="rounded-lg border border-white/60 bg-white/80 p-5">
       <div className={`mb-5 h-1.5 w-20 rounded-full bg-gradient-to-r ${toneMap[tone]}`} />
       <p className="eyebrow text-xs text-slate/60">{label}</p>
       <p className="mt-3 text-3xl font-semibold text-slate">{value}</p>

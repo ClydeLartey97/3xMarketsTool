@@ -37,10 +37,10 @@ export function CalibrationBadge({ marketId }: { marketId: number }) {
 
   if (!matchesMarket) {
     return (
-      <div className="inline-flex items-center gap-2 rounded-full bg-ink/[0.04] px-2.5 py-1">
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink/25" />
-        <span className="eyebrow text-[10px] text-ink/40">
-          Calibrating…
+      <div className="inline-flex items-center gap-1.5 text-[12px]">
+        <span className="h-1.5 w-1.5 rounded-full bg-ink/25" />
+        <span className="text-[12px] text-ink/40">
+          Calibration: loading
         </span>
       </div>
     );
@@ -50,11 +50,11 @@ export function CalibrationBadge({ marketId }: { marketId: number }) {
     return (
       <div
         title="Calibration tracks whether past risk reads matched realised outcomes. We need at least ~10 matured reads before the indicator is meaningful."
-        className="inline-flex items-center gap-2 rounded-full bg-ink/[0.04] px-2.5 py-1"
+        className="inline-flex items-center gap-1.5 text-[12px]"
       >
-        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-ink/30" />
-        <span className="eyebrow text-[10px] text-ink/45">
-          Building calibration
+        <span className="h-1.5 w-1.5 rounded-full bg-ink/30" />
+        <span className="text-[12px] text-ink/45">
+          Calibration: too few matured reads
         </span>
       </div>
     );
@@ -74,27 +74,20 @@ export function CalibrationBadge({ marketId }: { marketId: number }) {
         ? "text-price-warn"
         : "text-price-dn";
 
-  const tintClass =
-    status === "honest"
-      ? "bg-price-up/10"
-      : status === "overstating"
-        ? "bg-price-warn/10"
-        : "bg-price-dn/10";
-
   const label =
     status === "honest"
-      ? "Calibration honest"
+      ? "Calibration: in line with outcomes"
       : status === "understating"
-        ? "Understating risk"
-        : "Overstating risk";
+        ? "Calibration: understating risk"
+        : "Calibration: overstating risk";
 
   return (
     <div
       title={`Actual breach ${(calibration.actual_breach_rate * 100).toFixed(1)}% vs claimed ${(calibration.claimed_breach_rate * 100).toFixed(0)}% over ${calibration.sample_count} matured reads. Kupiec p = ${calibration.kupiec_p_value.toFixed(3)}.`}
-      className={`inline-flex items-center gap-2 rounded-full px-2.5 py-1 ${tintClass}`}
+      className={`inline-flex items-center gap-1.5 text-[12px]`}
     >
       <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-      <span className={`eyebrow text-[10px] ${labelClass}`}>
+      <span className={`text-[12px] ${labelClass}`}>
         {label}
       </span>
     </div>

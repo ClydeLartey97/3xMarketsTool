@@ -22,14 +22,12 @@ export class ClientErrorBoundary extends Component<ClientErrorBoundaryProps, Cli
   render() {
     if (this.state.hasError) {
       return (
-        <section className="rounded-[1.8rem] border border-[#d7e0ea] bg-white/95 p-6 shadow-panel">
-          <p className="eyebrow text-xs text-slate/65">Chart unavailable</p>
-          <h2 className="mt-2 text-2xl font-semibold text-[#08111a]">
-            {this.props.fallbackTitle ?? "The chart hit a client-side issue."}
+        <section className="border border-seam px-4 py-3">
+          <h2 className="text-[13px] font-semibold text-ink">
+            {this.props.fallbackTitle ?? "This section failed to load."}
           </h2>
-          <p className="mt-3 max-w-2xl text-sm leading-7 text-slate/78">
-            {this.props.fallbackBody ??
-              "The rest of the page is still available, but the chart module needs another pass. Refresh once after restarting the frontend, and if it still fails we can keep iterating without losing the whole workbench."}
+          <p className="mt-1 text-[13px] text-ink/65">
+            {this.props.fallbackBody ?? "Reload the page to try again."}
           </p>
         </section>
       );

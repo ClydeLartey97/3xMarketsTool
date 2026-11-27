@@ -21,6 +21,6 @@ export default async function MarketDetailPage({ params }: { params: Promise<{ m
 
     return <MarketWorkbench markets={markets} market={market} />;
   } catch {
-    return <BackendOfflineState title="Market workbench is waiting for the backend." />;
+    return <BackendOfflineState title="Couldn't load this market." />;
   }
 }

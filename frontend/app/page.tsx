@@ -34,57 +34,62 @@ export default async function HomePage() {
     ]);
     const overviewByCode = new Map(overview.map((entry) => [entry.market.code, entry]));
 
+    const th = "px-3 py-2 text-right font-medium";
     return (
-      <main className="animate-fade-in">
-        <div className="mb-14 rise max-w-3xl pt-4 sm:pt-10">
-          <h1 className="mb-5 font-display text-5xl font-medium leading-[1.08] tracking-[-0.015em] text-ink sm:text-[64px]">
-            Power market prices,
-            <br />
-            forecasts and risk.
-          </h1>
-          <p className="mb-6 max-w-xl text-lg leading-relaxed text-ink/60">
-            Live spot prices, 48-hour forecasts and event-driven risk for{" "}
-            {markets.length} wholesale electricity markets in the US, UK and
-            Europe.
+      <main>
+        <div className="mb-4 flex items-baseline justify-between gap-4">
+          <h1 className="text-lg font-semibold">Markets</h1>
+          <p className="text-[12px] text-ink/50">
+            Prices per MWh · refreshed every 30 min
           </p>
-          <p className="text-sm text-ink/45">
-            Built by{" "}
+        </div>
+
+        <div className="overflow-x-auto border border-seam">
+          <table className="w-full border-collapse text-[13px]">
+            <thead>
+              <tr className="border-b border-seam bg-surface text-[12px] text-ink/55">
+                <th className="px-3 py-2 text-left font-medium">Code</th>
+                <th className="px-3 py-2 text-left font-medium">Market</th>
+                <th className="hidden px-3 py-2 text-left font-medium lg:table-cell">Region</th>
+                <th className="px-3 py-2 text-left font-medium">Ccy</th>
+                <th className={th}>Spot</th>
+                <th className={th}>Chg 1h</th>
+                <th className={th}>Next hour</th>
+                <th className={`${th} hidden sm:table-cell`}>24h avg</th>
+                <th className={th}>Spike prob.</th>
+              </tr>
+            </thead>
+            <tbody>
+              {markets.map((market) => (
+                <MarketCardLive
+                  key={market.code}
+                  market={market}
+                  preloaded={overviewByCode.get(market.code) ?? null}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="mt-6 flex flex-wrap justify-between gap-x-6 gap-y-1 text-[12px] text-ink/45">
+          <span>
+            Sources: ELEXON BMRS (GB), EIA demand, Open-Meteo weather, CME NG=F gas. Other markets
+            are modelled from fundamentals.
+          </span>
+          <span>
             <a
               href="https://www.linkedin.com/in/clydelartey/"
               target="_blank"
               rel="noreferrer"
-              className="font-medium text-ink/70 underline decoration-ink/20 underline-offset-4 transition-colors hover:decoration-accent"
+              className="hover:text-ink"
             >
               Clyde Lartey
-            </a>{" "}
-            ·{" "}
-            <a
-              href="mailto:clyde.lartey@nyu.edu"
-              className="transition-colors hover:text-ink/70"
-            >
-              clyde.lartey@nyu.edu
             </a>
-          </p>
-        </div>
-
-        <div className="stagger grid gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
-          {markets.map((market) => (
-            <MarketCardLive
-              key={market.code}
-              market={market}
-              preloaded={overviewByCode.get(market.code) ?? null}
-            />
-          ))}
-        </div>
-
-        <div className="mt-12 flex flex-wrap items-center gap-x-6 gap-y-2 text-[11px] text-ink/25">
-          <span>Prices derived from real grid data · Weather via Open-Meteo</span>
-          <span>GB prices via ELEXON BMRS · Gas via CME NG=F</span>
-          <span>Refreshes every 30 min</span>
+          </span>
         </div>
       </main>
     );
   } catch {
-    return <BackendOfflineState title="Start the backend to load markets." />;
+    return <BackendOfflineState title="Couldn't load markets." />;
   }
 }

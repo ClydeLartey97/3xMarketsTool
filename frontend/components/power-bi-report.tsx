@@ -221,48 +221,34 @@ export function PowerBIReport({
   }, [config]);
 
   const heightClass = compact ? "h-[520px]" : "h-[680px]";
-  const setupHeightClass = compact ? "min-h-[120px]" : "min-h-[260px]";
   const setupMessage = compact
-    ? "No external report is configured for this market."
-    : "No Microsoft report workspace is configured for this environment. Native 3xMarkets analytics are still live.";
+    ? "No Power BI report is configured for this market."
+    : "Power BI isn't configured for this deployment.";
   const setupDetail = message && !compact ? message : "";
 
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-4 shadow-panel sm:p-5">
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="eyebrow text-[10px] text-ink/35">Power BI report</p>
-          <h2 className="mt-1 text-xl font-semibold tracking-tight text-ink">
-            {config?.report_name ?? "External reporting"}
-          </h2>
-        </div>
-        <span className="rounded-lg border border-seam bg-bg px-3 py-1.5 eyebrow text-[10px] text-ink/45">
-          {marketCode ?? "All markets"}
-        </span>
-      </div>
+    <section>
+      {config?.report_name ? (
+        <h2 className="mb-2 text-[13px] font-semibold text-ink">{config.report_name}</h2>
+      ) : null}
 
       {state === "setup" ? (
-        <div className={`${setupHeightClass} flex items-center justify-center rounded-xl border border-dashed border-seam bg-well p-6`}>
-          <div className="max-w-xl text-center">
-            <p className="text-sm font-semibold text-ink">Optional report not configured</p>
-            <p className="mt-2 text-sm leading-6 text-ink/55">{setupMessage}</p>
-            {setupDetail ? (
-              <p className="mt-3 eyebrow text-[10px] text-ink/35">{setupDetail}</p>
-            ) : null}
-          </div>
+        <div className="border border-seam px-4 py-3 text-[13px]">
+          <p className="text-ink/75">{setupMessage}</p>
+          {setupDetail ? <p className="mt-1 font-mono text-[12px] text-ink/50">{setupDetail}</p> : null}
         </div>
       ) : state === "error" ? (
-        <div className={`${heightClass} flex items-center justify-center rounded-xl border border-seam bg-well p-6`}>
+        <div className={`${heightClass} flex items-center justify-center border border-seam p-6`}>
           <div className="max-w-xl text-center">
-            <p className="text-sm font-semibold text-price-dn">Power BI unavailable</p>
+            <p className="text-[13px] font-semibold text-price-dn">Power BI failed to load</p>
             <p className="mt-2 text-sm leading-6 text-ink/55">{message}</p>
           </div>
         </div>
       ) : (
-        <div className="relative overflow-hidden rounded-xl border border-seam bg-well">
+        <div className="relative overflow-hidden border border-seam">
           {state !== "ready" ? (
-            <div className="absolute inset-0 z-10 flex items-center justify-center bg-surface/82 text-sm text-ink/45">
-              Loading Power BI...
+            <div className="absolute inset-0 z-10 flex items-center justify-center bg-bg text-[13px] text-ink/50">
+              Loading…
             </div>
           ) : null}
           <div ref={containerRef} className={`${heightClass} w-full`} />

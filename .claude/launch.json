@@ -26,7 +26,7 @@
       "runtimeExecutable": "bash",
       "runtimeArgs": [
         "-c",
-        "cd '/Users/clydelartey/Documents/Code/Market Speculation/frontend' && SERVER_AUTO_LOGIN=true npm run dev:hot"
+        "export PATH=/opt/homebrew/opt/node@22/bin:$PATH && cd '/Users/clydelartey/Documents/Code/Market Speculation/frontend' && SERVER_AUTO_LOGIN=true npm run dev:hot"
       ],
       "port": 3000
     }

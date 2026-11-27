@@ -2,253 +2,119 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ─── Theme tokens (RGB channels for Tailwind opacity support) ─── */
+/* Theme tokens, as RGB channels so Tailwind's opacity modifiers work.
+   Neutral greys, one accent, price colours. Nothing tinted. */
 :root {
   color-scheme: light;
-  --radius-card: 1.5rem;
-  --radius-pill: 99px;
+  --radius-card: 4px;
+  --radius-pill: 3px;
 
-  /* Surfaces */
-  --bg:         242 246 250;   /* #f2f6fa - page background */
-  --surface:    255 255 255;   /* #ffffff - card */
-  --well:       244 248 251;   /* #f4f8fb - inner / deeply nested */
+  --bg:         255 255 255;
+  --surface:    247 247 248;
+  --well:       240 241 242;
 
-  /* Borders — soft hairlines (low contrast against the page) so panels
-     read as lifted surfaces, not outlined boxes. */
-  --seam:       224 232 240;   /* #e0e8f0 */
-  --seam-hi:    198 213 226;   /* #c6d5e2 hover */
+  --seam:       226 228 231;
+  --seam-hi:    200 203 208;
 
-  /* Text */
-  --ink:        8   17  26;    /* #08111a */
+  --ink:        17  19  22;
 
-  /* Accent (green - same in both modes) */
-  --accent:     16  185 129;   /* #10b981 */
-  --accent-fg:  8   17  26;    /* dark text on green bg */
+  --accent:     29  95  168;   /* #1d5fa8 */
+  --accent-fg:  255 255 255;
 
-  /* Price signals */
-  --price-up:   5   150 105;   /* #059669 - darker green for light bg */
-  --price-dn:   220 38  38;    /* #dc2626 - darker red */
-  --price-hot:  234 88  12;    /* #ea580c - darker orange */
-  --price-warn: 217 119 6;     /* #d97706 */
-  --price-info: 37  99  235;   /* #2563eb */
+  --price-up:   21  128 61;    /* #15803d */
+  --price-dn:   185 28  28;    /* #b91c1c */
+  --price-hot:  194 65  12;    /* #c2410c */
+  --price-warn: 161 98  7;     /* #a16207 */
+  --price-info: 29  95  168;   /* #1d5fa8 */
 
-  /* SVG chart colors (full values — used directly in SVG attrs) */
-  --svg-grid:   #d1dce8;
-  --svg-line:   rgba(8,17,26,0.60);
-  --svg-band:   rgba(16,185,129,0.07);
+  --svg-grid:   #e2e4e7;
+  --svg-line:   rgba(17,19,22,0.70);
+  --svg-band:   rgba(29,95,168,0.08);
 }
 
 .dark {
   color-scheme: dark;
 
-  --bg:         7   17  26;    /* #07111a */
-  --surface:    13  23  36;    /* #0d1724 */
-  --well:       7   14  22;    /* #070e16 */
+  --bg:         14  15  17;    /* #0e0f11 */
+  --surface:    21  23  26;    /* #15171a */
+  --well:       11  12  14;
 
-  --seam:       26  45  63;    /* #1a2d3f */
-  --seam-hi:    42  74  96;    /* #2a4a60 */
+  --seam:       39  42  47;    /* #272a2f */
+  --seam-hi:    62  66  73;
 
-  --ink:        255 255 255;   /* #ffffff */
+  --ink:        232 234 237;
 
-  --accent:     16  185 129;   /* #10b981 */
-  --accent-fg:  7   17  26;    /* dark text on green bg */
+  --accent:     110 163 222;   /* #6ea3de */
+  --accent-fg:  14  15  17;
 
-  --price-up:   52  211 153;   /* #34d399 */
-  --price-dn:   248 113 113;   /* #f87171 */
-  --price-hot:  251 146 60;    /* #fb923c */
-  --price-warn: 251 191 36;    /* #fbbf24 */
-  --price-info: 96  165 250;   /* #60a5fa */
+  --price-up:   74  190 120;
+  --price-dn:   232 98  98;
+  --price-hot:  230 132 70;
+  --price-warn: 214 168 64;
+  --price-info: 110 163 222;
 
-  --svg-grid:   #1a2d3f;
-  --svg-line:   rgba(255,255,255,0.65);
-  --svg-band:   rgba(16,185,129,0.10);
+  --svg-grid:   #272a2f;
+  --svg-line:   rgba(232,234,237,0.70);
+  --svg-band:   rgba(110,163,222,0.10);
 }
 
-/* ─── Base ─── */
 * { box-sizing: border-box; }
 
 html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 
 body {
   margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
-  font-feature-settings: "kern";
-  font-kerning: normal;
-  font-optical-sizing: auto;
-  text-rendering: optimizeLegibility;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
   background-color: rgb(var(--bg));
   color: rgb(var(--ink));
 }
 
 a { color: inherit; text-decoration: none; }
 
-/* ─── Labels ─────────────────────────────────────────────────────────────
- * Small structural labels — section eyebrows, captions, field labels, pill
- * text. Warm humanist-sans treatment that replaces the old
- * `font-mono uppercase tracking-widest` terminal look. Monospace is now
- * reserved for actual numbers and ticker codes (`.font-mono` + tabular-nums),
- * which is what made the data read as data; labels read as language.
- *
- * Lives in @layer components so size/weight/colour utilities applied inline
- * (e.g. `text-[10px]`, `font-semibold`) still win over these defaults.
- */
 @layer components {
+  /* Small field / column label. */
   .eyebrow {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
-    text-transform: none;
-    letter-spacing: 0.01em;
     font-weight: 500;
-  }
-
-  /* The product's signature circles (Risk / Likely / Upside). One quiet,
-   * dimensional treatment that holds up in both themes: hairline border,
-   * a faint top-light so the disc reads as a form rather than a flat void
-   * (critical in dark mode, invisible-but-harmless in light), and the same
-   * soft diffuse lift as the panels. No colour on the circle itself —
-   * tone lives in the numeral. */
-  .orb {
-    border: 1px solid rgb(var(--seam));
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0) 55%),
-      linear-gradient(0deg, rgb(var(--ink) / 0.03), rgb(var(--ink) / 0) 45%),
-      rgb(var(--surface));
-    box-shadow:
-      0 2px 6px rgba(15, 23, 42, 0.04),
-      0 14px 36px rgba(15, 23, 42, 0.06);
-  }
-  .dark .orb {
-    border-color: rgb(var(--seam-hi) / 0.55);
-    background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 55%),
-      rgb(var(--surface));
-    box-shadow:
-      0 2px 8px rgba(0, 0, 0, 0.35),
-      0 18px 48px rgba(0, 0, 0, 0.4);
+    letter-spacing: 0;
+    text-transform: none;
   }
 }
 
-/* ─── Utilities ─── */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
 
 .font-mono {
-  font-family: "SF Mono", "SFMono-Regular", ui-monospace, Menlo, Monaco, Consolas, monospace;
+  font-family: "SF Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
-.font-display {
-  font-family: var(--font-display), "Iowan Old Style", "Palatino", Georgia, serif;
-  font-optical-sizing: auto;
-}
-
-/* Dark-panel scrollbar */
-.dark-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
+.dark-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
 .dark-scroll::-webkit-scrollbar-track { background: transparent; }
-.dark-scroll::-webkit-scrollbar-thumb { background: rgba(var(--ink) / 0.12); border-radius: 3px; }
-.dark-scroll::-webkit-scrollbar-thumb:hover { background: rgba(var(--ink) / 0.22); }
+.dark-scroll::-webkit-scrollbar-thumb { background: rgb(var(--seam-hi)); }
 
-/* ─── Animations ─── */
-@keyframes price-flash {
-  0%   { color: #6ee7b7; }
-  100% { color: inherit; }
-}
-.price-updated { animation: price-flash 1.2s ease-out forwards; }
-
-@keyframes shimmer {
-  0%   { background-position: -400px 0; }
-  100% { background-position:  400px 0; }
-}
+/* Loading placeholder: flat block, no shimmer. */
 .skeleton {
-  background: linear-gradient(
-    90deg,
-    rgb(var(--ink) / 0.04) 25%,
-    rgb(var(--ink) / 0.08) 50%,
-    rgb(var(--ink) / 0.04) 75%
-  );
-  background-size: 400px 100%;
-  animation: shimmer 1.4s infinite;
-  border-radius: 0.5rem;
+  background: rgb(var(--ink) / 0.06);
+  border-radius: 2px;
 }
 
-@keyframes fadeIn  { 0% { opacity: 0; } 100% { opacity: 1; } }
-@keyframes slideUp { 0% { opacity: 0; transform: translateY(8px); } 100% { opacity: 1; transform: translateY(0); } }
-@keyframes rise    { 0% { opacity: 0; transform: translateY(16px); } 100% { opacity: 1; transform: translateY(0); } }
-
-/* ─── Entrance motion ───────────────────────────────────────────────────
- * `rise` lets a single block arrive with a soft upward settle; `stagger`
- * cascades a container's direct children so a screenful of panels feels
- * like it *arrives* rather than blinking into place all at once. The expo
- * easing (matches `animate-slide-up`) gives a quick start and gentle
- * landing. Both are gated behind `prefers-reduced-motion: no-preference`,
- * so motion-sensitive users just get the content, fully visible, no shift.
- */
-@media (prefers-reduced-motion: no-preference) {
-  .rise { animation: rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-  .stagger > * { animation: rise 0.55s cubic-bezier(0.16, 1, 0.3, 1) both; }
-  .stagger > *:nth-child(1)  { animation-delay: 0ms;   }
-  .stagger > *:nth-child(2)  { animation-delay: 70ms;  }
-  .stagger > *:nth-child(3)  { animation-delay: 140ms; }
-  .stagger > *:nth-child(4)  { animation-delay: 210ms; }
-  .stagger > *:nth-child(5)  { animation-delay: 280ms; }
-  .stagger > *:nth-child(6)  { animation-delay: 350ms; }
-  .stagger > *:nth-child(7)  { animation-delay: 420ms; }
-  .stagger > *:nth-child(8)  { animation-delay: 490ms; }
-  .stagger > *:nth-child(9)  { animation-delay: 560ms; }
-  .stagger > *:nth-child(n+10) { animation-delay: 630ms; }
-}
-
-/* ─── Scroll pane affordances ───────────────────────────────────────────
- * Used on any panel that allows internal vertical scrolling. Gives:
- *   - always-visible thin scrollbar (so you know content extends)
- *   - vertical fade mask at the top + bottom of the viewport so the
- *     edges hint at "more above / below" without a hard cut
- * Apply with className="scroll-pane".
- */
 .scroll-pane {
   overflow-y: auto;
   scrollbar-width: thin;
-  scrollbar-color: rgb(var(--seam) / 0.9) transparent;
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    black 16px,
-    black calc(100% - 16px),
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0,
-    black 16px,
-    black calc(100% - 16px),
-    transparent 100%
-  );
+  scrollbar-color: rgb(var(--seam-hi)) transparent;
 }
-.scroll-pane::-webkit-scrollbar { width: 8px; }
+.scroll-pane::-webkit-scrollbar { width: 6px; }
 .scroll-pane::-webkit-scrollbar-track { background: transparent; }
-.scroll-pane::-webkit-scrollbar-thumb {
-  background: rgb(var(--seam) / 0.95);
-  border-radius: 99px;
-  border: 2px solid transparent;
-  background-clip: padding-box;
-}
-.scroll-pane::-webkit-scrollbar-thumb:hover {
-  background: rgb(var(--seam-hi) / 1);
-  background-clip: padding-box;
-}
+.scroll-pane::-webkit-scrollbar-thumb { background: rgb(var(--seam-hi)); }
 
-/* Sticky panel header that stays put when the panel content scrolls.
- * Apply to the title row inside a `.scroll-pane`. The panel's bg color
- * comes from the parent <section>, so we inherit it with backdrop blur
- * to handle bg images on the page shell.
- */
 .sticky-panel-header {
   position: sticky;
   top: 0;
   z-index: 1;
   background: inherit;
-  /* Subtle hairline under the header so it visually separates from
-     scrolled content. */
-  box-shadow: 0 1px 0 rgb(var(--seam) / 0.6);
+  border-bottom: 1px solid rgb(var(--seam));
 }

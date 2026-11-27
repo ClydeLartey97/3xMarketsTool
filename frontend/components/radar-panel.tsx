@@ -48,7 +48,7 @@ function RadarCard({ item }: { item: RadarItem }) {
   return (
     <Link
       href={`/markets/${item.market_code}` as Route}
-      className="group block rounded-2xl border border-seam bg-surface p-4 transition-all duration-200 hover:border-seam-hi hover:shadow-sm"
+      className="group block rounded-2xl border border-seam p-4 transition-all duration-200 hover:border-seam-hi"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -193,7 +193,7 @@ export function RadarPanel() {
 
   if (error) {
     return (
-      <div className="rounded-2xl border border-seam bg-surface p-6 text-sm text-ink/50">
+      <div className="rounded-2xl border border-seam p-6 text-sm text-ink/50">
         The radar is unavailable right now. It will reappear once a scan completes.
       </div>
     );
@@ -218,14 +218,14 @@ export function RadarPanel() {
           title="Opportunities"
           accent="text-price-up"
           items={data?.opportunities ?? []}
-          emptyText="No setups clear the edge + calibration gate right now."
+          emptyText="None right now."
           loading={loading}
         />
         <Column
           title="Threats"
           accent="text-price-dn"
           items={data?.threats ?? []}
-          emptyText="All clear — no flagged exposures or maturing catalysts."
+          emptyText="None right now."
           loading={loading}
         />
       </div>

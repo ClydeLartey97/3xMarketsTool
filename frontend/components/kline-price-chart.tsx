@@ -33,7 +33,7 @@ export type KlinePriceChartProps = {
 
 const SEVERITY_CLASS: Record<string, string> = {
   high: "border-price-dn bg-price-dn text-bg",
-  medium: "border-amber-300 bg-amber-300 text-bg",
+  medium: "border-price-warn bg-price-warn text-bg",
   low: "border-price-up bg-price-up text-bg",
 };
 
@@ -105,7 +105,7 @@ export function KlinePriceChart({
         riskOverlay={riskOverlay}
       />
 
-      <div className="rounded-xl border border-seam bg-surface p-3">
+      <div className="rounded-xl border border-seam p-3">
         <div className="mb-2 flex items-center justify-between eyebrow text-[10px] text-ink/40">
           <span>Wind / solar share</span>
           <span>{fundamentalSlice.length}h</span>
@@ -116,7 +116,7 @@ export function KlinePriceChart({
             const solar = clamp(point.solar_share ?? 0, 0, 1);
             return (
               <div key={point.timestamp} className="flex min-w-[3px] flex-1 flex-col justify-end gap-px">
-                <span className="block rounded-sm bg-sky-300/70" style={{ height: `${Math.max(2, wind * 34)}px` }} />
+                <span className="block rounded-sm bg-price-info/60" style={{ height: `${Math.max(2, wind * 34)}px` }} />
                 <span className="block rounded-sm bg-amber-300/75" style={{ height: `${Math.max(2, solar * 34)}px` }} />
               </div>
             );
@@ -124,7 +124,7 @@ export function KlinePriceChart({
         </div>
       </div>
 
-      <div className="relative rounded-xl border border-seam bg-surface p-3">
+      <div className="relative rounded-xl border border-seam p-3">
         <div className="mb-2 flex items-center justify-between eyebrow text-[10px] text-ink/40">
           <span>Event markers</span>
           <span>{eventMarkers.length}</span>

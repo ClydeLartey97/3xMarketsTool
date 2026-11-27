@@ -42,24 +42,23 @@ export function PowerBIHub() {
   }, []);
 
   return (
-    <main className="space-y-5 pb-12">
-      <section className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
+    <main className="space-y-4 pb-12">
+      <section>
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
-            <p className="eyebrow text-[10px] text-ink/35">Optional reporting</p>
-            <h1 className="mt-2 text-2xl font-semibold tracking-tight text-ink">Power BI report</h1>
+            <h1 className="text-lg font-semibold text-ink">Reports</h1>
           </div>
-          <label className="flex min-w-[260px] flex-col gap-2">
-            <span className="eyebrow text-[10px] text-ink/35">Market filter</span>
+          <label className="flex min-w-[240px] items-center gap-2">
+            <span className="text-[12px] text-ink/55">Market</span>
             <select
               value={marketCode}
               onChange={(event) => setMarketCode(event.target.value)}
-              className="rounded-lg border border-seam bg-bg px-3 py-2 text-sm text-ink outline-none focus:border-seam-hi"
+              className="h-8 rounded border border-seam bg-bg px-2 text-[13px] text-ink outline-none focus:border-seam-hi"
               disabled={isLoadingMarkets || !markets.length}
             >
               {markets.map((market) => (
                 <option key={market.code} value={market.code}>
-                  {market.name} · {market.region}
+                  {market.name}
                 </option>
               ))}
             </select>

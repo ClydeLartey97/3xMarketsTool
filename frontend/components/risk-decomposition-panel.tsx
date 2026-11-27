@@ -6,12 +6,12 @@ import type { ReactNode } from "react";
 import type { CoefficientItem, RiskAssessment } from "@/types/domain";
 
 const GROUP_ORDER: { key: string; label: string; tone: string }[] = [
-  { key: "result",       label: "Result",       tone: "text-amber-600 dark:text-amber-300" },
-  { key: "forecast",     label: "Forecast",     tone: "text-sky-600 dark:text-sky-300" },
-  { key: "realised_vol", label: "Realised vol", tone: "text-emerald-600 dark:text-emerald-300" },
-  { key: "llm",          label: "LLM context",  tone: "text-violet-600 dark:text-violet-300" },
-  { key: "fx",           label: "FX",           tone: "text-rose-600 dark:text-rose-300" },
-  { key: "position",     label: "Position",     tone: "text-cyan-600 dark:text-cyan-300" },
+  { key: "result",       label: "Result",       tone: "text-ink/70" },
+  { key: "forecast",     label: "Forecast",     tone: "text-ink/70" },
+  { key: "realised_vol", label: "Realised vol", tone: "text-ink/70" },
+  { key: "llm",          label: "LLM context",  tone: "text-ink/70" },
+  { key: "fx",           label: "FX",           tone: "text-ink/70" },
+  { key: "position",     label: "Position",     tone: "text-ink/70" },
 ];
 
 function formatValue(value: number, unit: string): string {
@@ -55,14 +55,14 @@ export function RiskDecompositionPanel({ data, loading = false }: RiskDecomposit
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-seam bg-surface p-4 text-ink/45">
+      <div className="rounded-2xl border border-seam p-4 text-ink/45">
         Computing decomposition…
       </div>
     );
   }
   if (!data) {
     return (
-      <div className="rounded-2xl border border-seam bg-surface p-4 text-ink/40">
+      <div className="rounded-2xl border border-seam p-4 text-ink/40">
         Run a risk assessment to see how every coefficient contributes.
       </div>
     );
@@ -70,12 +70,12 @@ export function RiskDecompositionPanel({ data, loading = false }: RiskDecomposit
 
   return (
     <section
-      className="rounded-2xl border border-seam bg-surface p-4"
+      className="rounded-2xl border border-seam p-4"
       aria-label="Risk coefficient decomposition"
     >
-      <header className="sticky-panel-header -mx-4 -mt-4 mb-3 flex items-baseline justify-between gap-2 rounded-t-2xl bg-surface px-4 pb-3 pt-4">
+      <header className="sticky-panel-header -mx-4 -mt-4 mb-3 flex items-baseline justify-between gap-2 bg-surface px-4 pb-3 pt-4">
         <div>
-          <h3 className="text-sm font-semibold text-ink">Risk decomposition</h3>
+          <h3 className="text-[13px] font-semibold text-ink">How the numbers are built</h3>
           <p className="text-[11px] text-ink/45">
             Every parameter that drives risk · likely · upside, exposed for audit.
           </p>
@@ -185,7 +185,7 @@ function CalculationWalkthrough({ data }: { data: RiskAssessment }) {
           <WalkRow k="P&L per path" v={`${dirSign > 0 ? "+" : "−"}position × (P_T − P₀)/P₀ × ${data.fx_to_gbp.toFixed(4)} FX`} mono />
         </WalkStep>
 
-        <WalkStep n={6} label="Three numbers read off the empirical P&L distribution">
+        <WalkStep n={6} label="Read off the simulated P&L distribution">
           <WalkRow k="Risk  =  avg of worst 5% of paths  (CVaR 95)" v={`£${Math.abs(data.risk_gbp).toFixed(0)}`} tone="dn" />
           <WalkRow k="Likely  =  mean across all paths" v={`${data.likely_gbp >= 0 ? "+" : ""}£${data.likely_gbp.toFixed(0)}`} tone={data.likely_gbp >= 0 ? "up" : "dn"} />
           <WalkRow k="Upside  =  avg of best 5% of paths" v={`+£${data.upside_gbp.toFixed(0)}`} tone="up" />

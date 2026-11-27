@@ -34,21 +34,21 @@ export function CalibrationPanel({ marketId }: { marketId: number }) {
         : "text-price-warn";
 
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5">
-      <p className="eyebrow text-[10px] text-ink/40">Calibration</p>
-      <h3 className={`mt-2 text-lg font-semibold ${tone}`}>
+    <section className="border border-seam px-4 pb-1 pt-4">
+      <h3 className="text-[13px] font-semibold text-ink">Calibration</h3>
+      <h3 className={`mt-1 text-[13px] font-medium ${tone}`}>
         {status.charAt(0).toUpperCase() + status.slice(1)}
       </h3>
       <div className="mt-4 grid grid-cols-2 gap-2 text-sm">
-        <div className="rounded-lg bg-bg p-3">
+        <div className="">
           <p className="eyebrow text-[9px] text-ink/35">Actual breach</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-[-0.01em] text-ink">
+          <p className="mt-1 font-mono text-lg tabular-nums text-ink">
             {calibration ? formatPct(calibration.actual_breach_rate) : "—"}
           </p>
         </div>
-        <div className="rounded-lg bg-bg p-3">
+        <div className="">
           <p className="eyebrow text-[9px] text-ink/35">Target</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums tracking-[-0.01em] text-ink">
+          <p className="mt-1 font-mono text-lg tabular-nums text-ink">
             {calibration ? formatPct(calibration.claimed_breach_rate) : "5.0%"}
           </p>
         </div>

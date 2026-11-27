@@ -1,6 +1,6 @@
 "use client";
 /**
- * Client component for a single market card on the home page.
+ * One row of the markets table on the home page.
  *
  * Per performance preservation plan §4.2, the home page now batches all
  * card stats via /markets/overview and passes them down through the
@@ -14,6 +14,7 @@
  */
 import type { Route } from "next";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { getForecast, getPrices, type MarketOverviewItem } from "@/lib/api";
@@ -58,6 +59,7 @@ export function MarketCardLive({
     preloaded ? statsFromOverview(preloaded) : EMPTY,
   );
   const [loading, setLoading] = useState(() => preloaded == null);
+  const router = useRouter();
 
   useEffect(() => {
     if (preloaded) {
@@ -97,90 +99,42 @@ export function MarketCardLive({
   }, [market.id, preloaded]);
 
   const { spot, change, forecast, avgPrice } = stats;
-  const isUp = typeof change === "number" && change > 0;
-  const isDown = typeof change === "number" && change < 0;
+  const href = `/markets/${market.code}` as Route;
+  const changeTone =
+    typeof change !== "number" || change === 0
+      ? "text-ink/50"
+      : change > 0
+        ? "text-price-up"
+        : "text-price-dn";
+  const spike = forecast ? Math.round(forecast.spike_probability * 100) : null;
+  const cell = "px-3 py-2.5 text-right font-mono tabular-nums";
 
   return (
-    <Link
-      href={`/markets/${market.code}` as Route}
-      className="group relative overflow-hidden rounded-2xl border border-seam bg-surface p-5 transition-all duration-200 hover:border-seam-hi hover:shadow-md"
+    <tr
+      onClick={() => router.push(href)}
+      className="cursor-pointer border-b border-seam last:border-b-0 hover:bg-surface"
     >
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div>
-          <span className="font-mono text-[10px] font-medium tracking-[0.08em] text-ink/35">
-            {market.code}
-          </span>
-          <h3 className="mt-1 font-display text-[19px] font-medium leading-tight text-ink">
-            {market.name}
-          </h3>
-          <p className="mt-0.5 text-xs text-ink/40">
-            {market.region} · {market.timezone}
-          </p>
-        </div>
-        <div
-          className={`rounded-lg px-2.5 py-1.5 text-[10px] eyebrow font-semibold ${
-            isUp
-              ? "bg-price-up/10 text-price-up"
-              : isDown
-                ? "bg-price-dn/10 text-price-dn"
-                : "bg-ink/5 text-ink/40"
-          }`}
-        >
-          {isUp ? "▲" : isDown ? "▼" : "—"}
-          {typeof change === "number" ? ` ${Math.abs(change).toFixed(1)}` : ""}
-        </div>
-      </div>
-
-      <div className="mb-4 flex items-end gap-3">
-        <div>
-          <p className="mb-1 eyebrow text-[10px] text-ink/30">Spot</p>
-          <p className="font-mono text-2xl font-semibold tabular-nums text-ink">
-            {typeof spot === "number" ? (
-              `$${spot.toFixed(2)}`
-            ) : loading ? (
-              <span className="skeleton block h-7 w-20" />
-            ) : (
-              "—"
-            )}
-          </p>
-        </div>
-        {forecast ? (
-          <div className="ml-auto mb-0.5 text-right">
-            <p className="mb-1 eyebrow text-[10px] text-ink/30">Next H</p>
-            <p className="font-mono text-lg font-medium tabular-nums text-price-up">
-              ${forecast.point_estimate.toFixed(2)}
-            </p>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="flex items-center justify-between border-t border-seam pt-3">
-        <div className="flex items-center gap-3 text-[11px] text-ink/35">
-          {typeof avgPrice === "number" ? (
-            <span>
-              24h avg <span className="font-mono text-ink/55">${avgPrice.toFixed(0)}</span>
-            </span>
-          ) : null}
-          {forecast ? (
-            <span>
-              spike risk{" "}
-              <span
-                className={`font-mono font-medium ${
-                  forecast.spike_probability > 0.4 ? "text-price-hot" : "text-ink/55"
-                }`}
-              >
-                {Math.round(forecast.spike_probability * 100)}%
-              </span>
-            </span>
-          ) : null}
-        </div>
-        <span
-          aria-hidden="true"
-          className="text-sm text-ink/25 transition-all duration-200 group-hover:translate-x-0.5 group-hover:text-accent"
-        >
-          →
-        </span>
-      </div>
-    </Link>
+      <td className="px-3 py-2.5 font-mono text-[12px] text-ink/55">{market.code}</td>
+      <td className="px-3 py-2.5">
+        <Link href={href} className="text-ink hover:underline" onClick={(e) => e.stopPropagation()}>
+          {market.name}
+        </Link>
+      </td>
+      <td className="hidden px-3 py-2.5 text-ink/55 lg:table-cell">{market.region}</td>
+      <td className="px-3 py-2.5 font-mono text-[12px] text-ink/55">{forecast?.currency ?? ""}</td>
+      <td className={`${cell} text-ink`}>
+        {typeof spot === "number" ? spot.toFixed(2) : loading ? <span className="skeleton inline-block h-3.5 w-12 align-middle" /> : "—"}
+      </td>
+      <td className={`${cell} ${changeTone}`}>
+        {typeof change === "number" ? `${change > 0 ? "+" : ""}${change.toFixed(2)}` : "—"}
+      </td>
+      <td className={`${cell} text-ink/80`}>{forecast ? forecast.point_estimate.toFixed(2) : "—"}</td>
+      <td className={`${cell} hidden text-ink/60 sm:table-cell`}>
+        {typeof avgPrice === "number" ? avgPrice.toFixed(2) : "—"}
+      </td>
+      <td className={`${cell} ${spike !== null && spike > 40 ? "text-price-hot" : "text-ink/60"}`}>
+        {spike !== null ? `${spike}%` : "—"}
+      </td>
+    </tr>
   );
 }

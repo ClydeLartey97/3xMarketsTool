@@ -389,7 +389,7 @@ export function RiskPanel({
   const calibrationStatus = calibration?.calibration_status ?? "collecting data";
 
   return (
-    <div className="rounded-2xl border border-seam bg-surface p-5">
+    <div className="rounded-2xl border border-seam p-5">
       <div className="mb-4 flex items-baseline justify-between gap-2">
         <div>
           <p className="eyebrow text-[10px] text-ink/40">Position assessment</p>
@@ -650,7 +650,7 @@ export function RiskPanel({
 
       {decisionOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-seam bg-surface p-4 shadow-2xl">
+          <div className="w-full max-w-lg rounded-xl border border-seam p-4 shadow-2xl">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h3 className="text-sm font-semibold text-ink">Save decision</h3>
               <button
@@ -770,7 +770,7 @@ function FigureCell({
 }) {
   const toneClass = tone === "up" ? "text-price-up" : "text-price-dn";
   return (
-    <div className={`min-w-0 rounded-lg border border-seam bg-bg p-3 ${active ? "animate-pulse" : ""}`}>
+    <div className={`min-w-0 rounded-lg border border-seam bg-bg p-3 ${active ? "" : ""}`}>
       <p className="truncate eyebrow text-[10px] text-ink/40">{label}</p>
       <p className={`mt-1 truncate font-mono text-xl font-semibold tabular-nums xl:text-2xl ${toneClass}`}>
         {value}

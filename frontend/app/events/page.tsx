@@ -1,5 +1,6 @@
 import { BackendOfflineState } from "@/components/backend-offline-state";
 import { EventFeed } from "@/components/event-feed";
+import { PageHeader } from "@/components/page-header";
 import { getEvents } from "@/lib/api";
 
 export const revalidate = 0;
@@ -9,30 +10,16 @@ export default async function EventsPage() {
     const events = await getEvents();
 
     return (
-      <main className="animate-fade-in space-y-4">
-        {/* Header */}
-        <div className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
-          <div className="flex items-center gap-3 mb-3">
-            <span className="eyebrow text-xs text-accent">
-              Event feed
-            </span>
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight text-ink mb-2">Event Intelligence</h1>
-          <p className="text-ink/55 text-sm max-w-xl">
-            Ingested articles and operator signals converted into structured market events —
-            typed, regioned, severity-scored, and price-impact estimated.
-          </p>
-          <div className="mt-4 flex items-center gap-4 text-[11px] eyebrow text-ink/35">
-            <span>{events.length} events indexed</span>
-            <span>·</span>
-            <span>Refreshes every 30 min</span>
-          </div>
-        </div>
-
-        <EventFeed events={events} title="All market-relevant signals" subtitle="Event Feed" />
+      <main>
+        <PageHeader
+          title="Events"
+          description="Market events extracted from news and operator notices, with type, region, severity and estimated price impact."
+          meta={`${events.length} events · refreshed every 30 min`}
+        />
+        <EventFeed events={events} title="All events" />
       </main>
     );
   } catch {
-    return <BackendOfflineState title="Event intelligence needs the API running." />;
+    return <BackendOfflineState title="Couldn't load events." />;
   }
 }

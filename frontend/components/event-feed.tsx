@@ -29,33 +29,30 @@ function formatTime(value: string) {
 export function EventFeed({
   events,
   compact = false,
-  title = "Latest market-relevant signals",
-  subtitle = "Structured Events",
+  title = "Events",
 }: {
   events: EventItem[];
   compact?: boolean;
   title?: string;
-  subtitle?: string;
 }) {
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
-      <div className="sticky-panel-header -mx-5 -mt-5 mb-4 rounded-t-2xl bg-surface px-5 pb-3 pt-5">
-        <p className="mb-1 eyebrow text-[10px] text-ink/45">{subtitle}</p>
-        <h2 className="text-lg font-semibold text-ink">{title}</h2>
+    <section className="border border-seam px-4 pb-1 pt-4">
+      <div className="sticky-panel-header -mx-4 -mt-4 mb-1 bg-bg px-4 pb-2 pt-3">
+        <h2 className="text-[13px] font-semibold text-ink">{title}</h2>
       </div>
 
-      <div className="space-y-2">
+      <div>
         {events.length === 0 ? (
-          <div className="rounded-xl border border-seam bg-well p-4 text-center">
-            <p className="text-sm text-ink/38">No events detected · feed is quiet</p>
+          <div className="py-3 text-center">
+            <p className="text-[13px] text-ink/50">No events</p>
           </div>
         ) : (
           events.map((event) => {
             const style = SEVERITY_STYLES[event.severity] ?? SEVERITY_STYLES.low;
             const sourceUrl = event.source_url;
             const cardClassName = [
-              "rounded-xl border border-seam bg-well p-4",
-              sourceUrl ? "group block transition-all hover:border-seam-hi hover:bg-surface" : "",
+              "border-b border-seam py-3 last:border-b-0",
+              sourceUrl ? "group block hover:bg-surface" : "",
             ]
               .filter(Boolean)
               .join(" ");

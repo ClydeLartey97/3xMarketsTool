@@ -15,7 +15,7 @@ export function DriverList({
   compact?: boolean;
 }) {
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
+    <section className="rounded-2xl border border-seam p-5">
       <div className="mb-4 flex items-center justify-between gap-4">
         <div>
           <p className="mb-1 eyebrow text-[10px] text-ink/35">
@@ -32,7 +32,7 @@ export function DriverList({
         {drivers.map((driver) => {
           const inner = (
             <div
-              className={`rounded-xl border border-seam bg-well p-4 transition-all ${
+              className={`rounded-xl border border-seam bg-surface p-4 transition-all ${
                 driver.href ? "hover:border-seam-hi hover:bg-surface" : ""
               } ${compact ? "" : ""}`}
             >

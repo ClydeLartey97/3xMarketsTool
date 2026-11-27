@@ -28,23 +28,20 @@ const DIRECTION_STYLE: Record<string, string> = {
 
 export function NewsBriefs({ items }: { items: NewsArticle[] }) {
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
-      <div className="sticky-panel-header -mx-5 -mt-5 mb-4 flex items-center justify-between gap-4 rounded-t-2xl bg-surface px-5 pb-3 pt-5">
+    <section className="border border-seam px-4 pb-1 pt-4">
+      <div className="sticky-panel-header -mx-4 -mt-4 mb-1 flex items-center justify-between gap-4 bg-bg px-4 pb-2 pt-3">
         <div>
-          <p className="mb-1 eyebrow text-[10px] text-ink/45">
-            Market intelligence
-          </p>
-          <h2 className="text-lg font-semibold text-ink">Article-backed evidence</h2>
+          <h2 className="text-[13px] font-semibold text-ink">News</h2>
         </div>
         <span className="font-mono text-[10px] tracking-wider text-ink/50">
           {items.length} articles
         </span>
       </div>
 
-      <div className="space-y-2">
+      <div>
         {items.length === 0 ? (
-          <div className="rounded-xl border border-seam bg-well p-4 text-center">
-            <p className="text-sm text-ink/38">No articles ingested yet</p>
+          <div className="py-3 text-center">
+            <p className="text-[13px] text-ink/50">No articles</p>
           </div>
         ) : (
           items.map((item) => (
@@ -53,7 +50,7 @@ export function NewsBriefs({ items }: { items: NewsArticle[] }) {
               href={item.source_url}
               target="_blank"
               rel="noreferrer"
-              className="group block rounded-xl border border-seam bg-well p-4 transition-all hover:border-seam-hi hover:bg-surface"
+              className="group block border-b border-seam py-3 last:border-b-0"
             >
               {/* Meta row */}
               <div className="flex flex-wrap items-center gap-2 mb-2">

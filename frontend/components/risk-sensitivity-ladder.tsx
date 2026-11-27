@@ -49,14 +49,14 @@ function heatStyle(risk: number, baseline: number) {
     return { backgroundColor: "rgb(var(--ink) / 0.05)" };
   }
   const delta = (risk - baseline) / baseline;
-  const alpha = Math.min(0.4, 0.08 + Math.abs(delta) * 0.7);
+  const alpha = Math.min(0.18, 0.04 + Math.abs(delta) * 0.4);
   if (Math.abs(delta) < 0.005) {
     return { backgroundColor: "rgb(var(--ink) / 0.06)" };
   }
   if (delta > 0) {
-    return { backgroundColor: `rgba(220, 38, 38, ${alpha})` };
+    return { backgroundColor: `rgb(var(--price-dn) / ${alpha})` };
   }
-  return { backgroundColor: `rgba(5, 150, 105, ${alpha})` };
+  return { backgroundColor: `rgb(var(--price-up) / ${alpha})` };
 }
 
 function coefficientBase(data: RiskAssessment, coefficient: SensitivityCoefficient) {
@@ -178,7 +178,7 @@ export function RiskSensitivityLadder({ data, loading = false }: RiskSensitivity
 
   if (loading && !data) {
     return (
-      <section className="rounded-2xl border border-seam bg-surface p-4 text-ink/45">
+      <section className="rounded-2xl border border-seam p-4 text-ink/45">
         Computing sensitivity ladder...
       </section>
     );
@@ -186,7 +186,7 @@ export function RiskSensitivityLadder({ data, loading = false }: RiskSensitivity
 
   if (!data) {
     return (
-      <section className="rounded-2xl border border-seam bg-surface p-4 text-ink/40">
+      <section className="rounded-2xl border border-seam p-4 text-ink/40">
         Run a risk assessment to see coefficient sensitivity.
       </section>
     );
@@ -195,7 +195,7 @@ export function RiskSensitivityLadder({ data, loading = false }: RiskSensitivity
   if (!sensitivity) {
     return (
       <section
-        className="rounded-2xl border border-seam bg-surface p-4 text-ink/40"
+        className="rounded-2xl border border-seam p-4 text-ink/40"
         aria-label="Risk sensitivity ladder"
       >
         Sensitivity ladder unavailable for this read.
@@ -205,13 +205,13 @@ export function RiskSensitivityLadder({ data, loading = false }: RiskSensitivity
 
   return (
     <section
-      className="rounded-2xl border border-seam bg-surface p-4"
+      className="rounded-2xl border border-seam p-4"
       aria-label="Risk sensitivity ladder"
     >
-      <header className="sticky-panel-header -mx-4 -mt-4 mb-3 flex flex-wrap items-baseline justify-between gap-2 rounded-t-2xl bg-surface px-4 pb-3 pt-4">
+      <header className="sticky-panel-header -mx-4 -mt-4 mb-3 flex flex-wrap items-baseline justify-between gap-2 bg-surface px-4 pb-3 pt-4">
         <div>
-          <h3 className="text-sm font-semibold text-ink">Sensitivity ladder</h3>
-          <p className="text-[11px] text-ink/45">Perturb one coefficient at a time; colour tracks risk movement.</p>
+          <h3 className="text-[13px] font-semibold text-ink">Sensitivity</h3>
+          <p className="text-[11px] text-ink/45">Each input moved one step at a time, with the resulting change in risk.</p>
         </div>
         <span className="eyebrow text-[10px] text-ink/45">
           {formatGbp(sensitivity.position_gbp)} · {sensitivity.horizon_hours}h · {sensitivity.direction}

@@ -1,10 +1,7 @@
 "use client";
 /**
- * Single-row decision gate readout. Sits between the bubbles and the
- * chart, telling the user: should they actually put this trade on?
- *
- * Pulls `decision_gate` from the live assessment and renders the action
- * (clear / watch / block) with the supporting checks inline.
+ * Gate result for the current assessment: action (clear / watch / block),
+ * label, score and the first four checks.
  */
 import type { RiskAssessment } from "@/types/domain";
 
@@ -19,20 +16,13 @@ export function DecisionGateStrip({
 
   if (loading && !data) {
     return (
-      <div className="h-20 animate-pulse rounded-xl border border-seam bg-bg" />
+      <div className="h-20 border border-seam" />
     );
   }
 
   if (!gate) {
     return null;
   }
-
-  const toneClass =
-    gate.action === "clear"
-      ? "border-price-up/35 bg-price-up/10"
-      : gate.action === "block"
-        ? "border-price-dn/35 bg-price-dn/10"
-        : "border-price-warn/35 bg-price-warn/10";
 
   const labelTone =
     gate.action === "clear"
@@ -42,46 +32,33 @@ export function DecisionGateStrip({
         : "text-price-warn";
 
   return (
-    <section
-      aria-label="Decision gate"
-      className={`flex flex-col gap-3 rounded-xl border p-4 md:flex-row md:items-center md:gap-6 ${toneClass}`}
-    >
-      <div className="flex items-center gap-4">
-        <div className="text-center">
-          <p className="eyebrow text-[9px] text-ink/45">Action</p>
-          <p className={`mt-1 eyebrow text-base font-semibold capitalize ${labelTone}`}>
-            {gate.action}
-          </p>
-        </div>
-        <div>
-          <p className="text-sm font-semibold text-ink">{gate.label}</p>
-          <p className="mt-0.5 text-[11px] text-ink/55">Score · {gate.score.toFixed(1)}</p>
-        </div>
+    <section aria-label="Assessment" className="border border-seam">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-seam px-4 py-2.5">
+        <span className={`text-[13px] font-semibold capitalize ${labelTone}`}>{gate.action}</span>
+        <span className="text-[13px] text-ink">{gate.label}</span>
+        <span className="ml-auto font-mono text-[12px] text-ink/55">score {gate.score.toFixed(1)}</span>
       </div>
-
-      <div className="ml-0 grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4 md:ml-auto md:max-w-xl">
-        {gate.checks.slice(0, 4).map((check) => (
+      <dl className="grid grid-cols-2 sm:grid-cols-4">
+        {gate.checks.slice(0, 4).map((check, index) => (
           <div
             key={check.label}
-            className="rounded-lg border border-seam/60 bg-surface/60 px-2 py-1.5"
+            className={`px-4 py-2 ${index > 0 ? "sm:border-l sm:border-seam" : ""}`}
           >
-            <p className="truncate eyebrow text-[9px] text-ink/40">
-              {check.label}
-            </p>
-            <p
-              className={`mt-0.5 truncate font-mono text-[11px] font-medium ${
+            <dt className="truncate text-[12px] text-ink/55">{check.label}</dt>
+            <dd
+              className={`truncate font-mono text-[13px] ${
                 check.status === "pass"
-                  ? "text-price-up"
+                  ? "text-ink"
                   : check.status === "fail"
                     ? "text-price-dn"
                     : "text-price-warn"
               }`}
             >
               {check.value}
-            </p>
+            </dd>
           </div>
         ))}
-      </div>
+      </dl>
     </section>
   );
 }

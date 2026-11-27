@@ -149,18 +149,18 @@ export function TradeInputBar({
 
   return (
     <div
-      className={`rounded-2xl border border-seam bg-surface ${compact ? "p-3" : "p-4 sm:p-5"} shadow-sm`}
+      className={`border border-seam ${compact ? "p-3" : "px-4 py-3"}`}
     >
       <div
         className={`grid items-end gap-3 ${compact ? "sm:grid-cols-[1fr_auto_auto]" : "md:grid-cols-[1.4fr_auto_auto]"}`}
       >
         {/* Position size */}
         <label className="block">
-          <span className="mb-1.5 block text-xs font-medium text-ink/50">
+          <span className="mb-1 block text-[12px] text-ink/55">
             Position size
           </span>
-          <div className="flex items-center gap-2 rounded-xl border border-seam bg-bg px-3 py-2 focus-within:border-seam-hi">
-            <span className="text-xl font-medium text-ink/55">£</span>
+          <div className="flex h-8 items-center gap-1.5 rounded border border-seam bg-bg px-2 focus-within:border-seam-hi">
+            <span className="text-[13px] text-ink/55">£</span>
             <input
               type="number"
               min={100}
@@ -170,11 +170,11 @@ export function TradeInputBar({
                 userEditedRef.current = true;
                 setPosition(Math.max(100, Number(e.target.value) || 0));
               }}
-              className="w-full bg-transparent text-xl font-medium tabular-nums text-ink outline-none"
+              className="w-full bg-transparent font-mono text-[13px] tabular-nums text-ink outline-none"
               aria-label="Position size in GBP"
             />
           </div>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <div className="mt-1 flex flex-wrap gap-3">
             {POSITION_PRESETS.map((preset) => (
               <button
                 key={preset}
@@ -183,10 +183,8 @@ export function TradeInputBar({
                   userEditedRef.current = true;
                   setPosition(preset);
                 }}
-                className={`rounded-md px-2 py-0.5 text-xs font-medium transition ${
-                  position === preset
-                    ? "bg-ink/10 text-ink"
-                    : "bg-bg text-ink/45 hover:bg-ink/5 hover:text-ink/80"
+                className={`font-mono text-[12px] ${
+                  position === preset ? "text-ink underline underline-offset-2" : "text-ink/50 hover:text-ink"
                 }`}
               >
                 £{preset >= 1000 ? `${preset / 1000}k` : preset}
@@ -197,20 +195,13 @@ export function TradeInputBar({
 
         {/* Direction */}
         <div>
-          <span className="mb-1.5 block text-xs font-medium text-ink/50">
+          <span className="mb-1 block text-[12px] text-ink/55">
             Direction
           </span>
-          <div className="flex rounded-xl border border-seam bg-bg p-1">
+          <div className="flex h-8 divide-x divide-seam rounded border border-seam">
             {(["long", "short"] as const).map((dir) => {
               const active = direction === dir;
-              const tone =
-                dir === "long"
-                  ? active
-                    ? "bg-price-up/15 text-price-up"
-                    : "text-ink/45 hover:text-price-up"
-                  : active
-                    ? "bg-price-dn/15 text-price-dn"
-                    : "text-ink/45 hover:text-price-dn";
+              const tone = active ? "bg-ink text-bg" : "text-ink/60 hover:text-ink";
               return (
                 <button
                   key={dir}
@@ -219,7 +210,7 @@ export function TradeInputBar({
                     userEditedRef.current = true;
                     setDirection(dir);
                   }}
-                  className={`min-w-[64px] rounded-lg px-3 py-2 text-sm font-medium capitalize transition ${tone}`}
+                  className={`min-w-[60px] px-3 text-[13px] capitalize ${tone}`}
                 >
                   {dir}
                 </button>
@@ -230,10 +221,10 @@ export function TradeInputBar({
 
         {/* Horizon */}
         <div>
-          <span className="mb-1.5 block text-xs font-medium text-ink/50">
+          <span className="mb-1 block text-[12px] text-ink/55">
             Horizon
           </span>
-          <div className="flex rounded-xl border border-seam bg-bg p-1">
+          <div className="flex h-8 divide-x divide-seam rounded border border-seam">
             {HORIZON_OPTIONS.map((h) => {
               const active = horizon === h;
               return (
@@ -244,10 +235,8 @@ export function TradeInputBar({
                     userEditedRef.current = true;
                     setHorizon(h);
                   }}
-                  className={`min-w-[44px] rounded-lg px-2.5 py-2 text-sm font-medium tabular-nums transition ${
-                    active
-                      ? "bg-ink/10 text-ink"
-                      : "text-ink/45 hover:bg-ink/5 hover:text-ink/80"
+                  className={`min-w-[40px] px-2 font-mono text-[12px] ${
+                    active ? "bg-ink text-bg" : "text-ink/60 hover:text-ink"
                   }`}
                 >
                   {h}h
@@ -259,13 +248,9 @@ export function TradeInputBar({
       </div>
 
       {!compact ? (
-        <p className="mt-3 text-[11px] leading-relaxed text-ink/45">
-          {sentenceSummary}{" "}
-          {autoPopulated === "diary" ? (
-            <span className="rounded-md bg-accent/10 px-1.5 py-0.5 text-[11px] font-medium text-accent">
-              from open diary
-            </span>
-          ) : null}
+        <p className="mt-2 text-[12px] text-ink/50">
+          {sentenceSummary}
+          {autoPopulated === "diary" ? " Loaded from your open position." : null}
         </p>
       ) : null}
     </div>

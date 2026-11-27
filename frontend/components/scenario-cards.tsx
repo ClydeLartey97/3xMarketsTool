@@ -1,11 +1,7 @@
 "use client";
 /**
- * Compact scenario grid. Reads the `scenarios` array already returned by
- * `/risk-assessment` and renders each as a small card showing Risk /
- * Likely / Upside under that scenario's perturbation.
- *
- * Helps the user answer "what if wind drops 30%?" without leaving the
- * page — the numbers already exist in the assessment response.
+ * Scenario table: Risk / Likely / Upside and loss probability under each
+ * named stress scenario returned by `/risk-assessment`.
  */
 import type { RiskAssessment, ScenarioOutcome } from "@/types/domain";
 
@@ -26,7 +22,12 @@ function formatGbp(value: number, signed = false) {
 }
 
 function humaniseName(name: string) {
-  return name.replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
+  const text = name
+    .replace(/(\d+)pct/g, "$1%")
+    .replace(/(\d+)gw/gi, "$1 GW")
+    .replace(/([+-]?\d+)C\b/g, "$1°C")
+    .replace(/_/g, " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 function fallbackScenarios(data: RiskAssessment): ScenarioOutcome[] {
@@ -51,58 +52,46 @@ export function ScenarioCards({
   loading: boolean;
 }) {
   if (loading && !data) {
-    return (
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, i) => (
-          <div key={i} className="h-32 animate-pulse rounded-xl border border-seam bg-bg" />
-        ))}
-      </div>
-    );
+    return <div className="h-32 border border-seam" />;
   }
 
   if (!data) {
     return (
-      <div className="rounded-xl border border-dashed border-seam bg-bg p-6 text-center text-sm text-ink/40">
-        Run a risk assessment to see named stress scenarios.
-      </div>
+      <p className="border border-seam px-4 py-3 text-[13px] text-ink/55">
+        Scenarios appear once the assessment has run.
+      </p>
     );
   }
 
   const scenarios = data.scenarios.length > 0 ? data.scenarios : fallbackScenarios(data);
+  const num = "px-3 py-2 text-right font-mono tabular-nums";
 
   return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {scenarios.map((scenario) => (
-        <ScenarioCard key={scenario.name} scenario={scenario} />
-      ))}
-    </div>
-  );
-}
-
-function ScenarioCard({ scenario }: { scenario: ScenarioOutcome }) {
-  const likelyTone = scenario.likely_gbp >= 0 ? "text-price-up" : "text-price-dn";
-  return (
-    <div className="rounded-xl border border-seam bg-surface p-4 transition hover:border-seam-hi">
-      <div className="mb-3 flex items-baseline justify-between gap-2">
-        <h4 className="text-sm font-semibold text-ink">{humaniseName(scenario.name)}</h4>
-        <span className="eyebrow text-[10px] text-ink/40">
-          P(loss) {(scenario.prob_loss * 100).toFixed(0)}%
-        </span>
-      </div>
-      <dl className="grid grid-cols-3 gap-2">
-        <Stat label="Risk" value={formatGbp(scenario.risk_gbp)} tone="text-price-dn" />
-        <Stat label="Likely" value={formatGbp(scenario.likely_gbp, true)} tone={likelyTone} />
-        <Stat label="Upside" value={formatGbp(scenario.upside_gbp, true)} tone="text-price-up" />
-      </dl>
-    </div>
-  );
-}
-
-function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
-  return (
-    <div className="rounded-lg bg-bg px-2 py-1.5">
-      <dt className="eyebrow text-[9px] text-ink/40">{label}</dt>
-      <dd className={`mt-0.5 font-mono text-sm font-semibold tabular-nums ${tone}`}>{value}</dd>
+    <div className="overflow-x-auto border border-seam">
+      <table className="w-full border-collapse text-[13px]">
+        <thead>
+          <tr className="border-b border-seam bg-surface text-[12px] text-ink/55">
+            <th className="px-3 py-2 text-left font-medium">Scenario</th>
+            <th className="px-3 py-2 text-right font-medium">Risk</th>
+            <th className="px-3 py-2 text-right font-medium">Likely</th>
+            <th className="px-3 py-2 text-right font-medium">Upside</th>
+            <th className="px-3 py-2 text-right font-medium">P(loss)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {scenarios.map((scenario) => (
+            <tr key={scenario.name} className="border-b border-seam last:border-b-0">
+              <td className="px-3 py-2 text-ink">{humaniseName(scenario.name)}</td>
+              <td className={`${num} text-price-dn`}>{formatGbp(scenario.risk_gbp)}</td>
+              <td className={`${num} ${scenario.likely_gbp >= 0 ? "text-price-up" : "text-price-dn"}`}>
+                {formatGbp(scenario.likely_gbp, true)}
+              </td>
+              <td className={`${num} text-price-up`}>{formatGbp(scenario.upside_gbp, true)}</td>
+              <td className={`${num} text-ink/70`}>{(scenario.prob_loss * 100).toFixed(0)}%</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

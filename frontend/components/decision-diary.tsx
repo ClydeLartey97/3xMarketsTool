@@ -43,26 +43,25 @@ export function DecisionDiary({
   }, [marketId, refreshKey]);
 
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5">
-      <div className="sticky-panel-header -mx-5 -mt-5 mb-3 flex items-baseline justify-between gap-2 rounded-t-2xl bg-surface px-5 pb-3 pt-5">
+    <section className="border border-seam px-4 pb-1 pt-4">
+      <div className="sticky-panel-header -mx-4 -mt-4 mb-1 flex items-baseline justify-between gap-2 bg-bg px-4 pb-2 pt-3">
         <div>
-          <p className="eyebrow text-[10px] text-ink/40">Decision diary</p>
-          <h3 className="mt-1 text-base font-semibold text-ink">Saved theses</h3>
+          <h3 className="text-[13px] font-semibold text-ink">History</h3>
         </div>
         <span className="font-mono text-[10px] tracking-wider text-ink/50">{items.length} reads</span>
       </div>
 
-      {loading ? <p className="text-sm text-ink/45">Loading decisions...</p> : null}
-      {error ? <p className="text-sm text-ink/45">Decision diary is temporarily unavailable.</p> : null}
+      {loading ? <p className="text-sm text-ink/45">Loading…</p> : null}
+      {error ? <p className="text-sm text-ink/45">Couldn&apos;t load history.</p> : null}
       {!loading && !error && items.length === 0 ? (
-        <p className="text-sm text-ink/45">No saved decisions yet.</p>
+        <p className="text-sm text-ink/45">Nothing saved yet.</p>
       ) : null}
 
-      <div className="space-y-2">
+      <div>
         {items.slice(0, 8).map((item) => {
           const matured = item.realized_pnl_gbp !== null;
           return (
-            <article key={item.id} className="rounded-xl border border-seam bg-bg p-3">
+            <article key={item.id} className="border-b border-seam py-3 last:border-b-0">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[11px] text-ink/55">
                   {new Date(item.timestamp).toLocaleString()}

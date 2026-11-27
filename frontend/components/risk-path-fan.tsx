@@ -115,16 +115,16 @@ export function RiskPathFan({
   if (loading && !data) {
     return (
       <section
-        className="rounded-xl border border-white/10 bg-zinc-950/60 p-4 text-zinc-400"
+        className="p-4 text-[13px] text-ink/55"
       >
-        Simulating path fan...
+        Simulating…
       </section>
     );
   }
   if (!data) {
     return (
       <section
-        className="rounded-xl border border-white/10 bg-zinc-950/60 p-4 text-zinc-500"
+        className="p-4 text-[13px] text-ink/55"
       >
         Run a risk assessment to see simulated paths.
       </section>
@@ -133,10 +133,10 @@ export function RiskPathFan({
   if (!fan || !chart) {
     return (
       <section
-        className="rounded-xl border border-white/10 bg-zinc-950/60 p-4 text-zinc-500"
+        className="p-4 text-[13px] text-ink/55"
         aria-label="Risk path fan"
       >
-        Path fan unavailable for this read.
+        No path sample for this assessment.
       </section>
     );
   }
@@ -145,24 +145,18 @@ export function RiskPathFan({
   const hoverX = hover?.x ?? null;
   const references = [
     { label: "Risk", price: chart.referencePrices[0], className: "stroke-price-dn" },
-    { label: "Likely", price: chart.referencePrices[1], className: "stroke-amber-300" },
+    { label: "Likely", price: chart.referencePrices[1], className: "stroke-ink/60" },
     { label: "Upside", price: chart.referencePrices[2], className: "stroke-price-up" },
   ];
 
   return (
     <section
-      className="rounded-xl border border-white/10 bg-zinc-950/60 p-4"
+      className=""
       aria-label="Risk path fan"
     >
-      <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-zinc-100">Path fan</h3>
-          <p className="text-[11px] text-zinc-500">{fan.price_paths.length} sampled paths over {fan.horizon_hours}h</p>
-        </div>
-        <span className="eyebrow text-[10px] text-zinc-500">
-          {data.direction} · {data.price_currency}
-        </span>
-      </header>
+      <p className="mb-2 text-[12px] text-ink/55">
+        {fan.price_paths.length} sampled paths over {fan.horizon_hours}h · {data.price_currency}
+      </p>
 
       <div className="relative">
         <svg
@@ -175,9 +169,8 @@ export function RiskPathFan({
           }}
           onPointerLeave={() => setHover(null)}
         >
-          <rect x="0" y="0" width={WIDTH} height={HEIGHT} rx="10" className="fill-black/20" />
-          {chart.paths.map((points, index) => (
-            <polyline key={index} points={points} fill="none" className="stroke-sky-300/10" strokeWidth="1" />
+                    {chart.paths.map((points, index) => (
+            <polyline key={index} points={points} fill="none" className="stroke-ink/10" strokeWidth="1" />
           ))}
           {references.map((line) => (
             <g key={line.label}>
@@ -190,18 +183,18 @@ export function RiskPathFan({
                 strokeWidth="1.2"
                 strokeDasharray="5 5"
               />
-              <text x={WIDTH - PAD_X - 4} y={chart.y(line.price) - 4} textAnchor="end" className="fill-zinc-300 text-[10px]">
+              <text x={WIDTH - PAD_X - 4} y={chart.y(line.price) - 4} textAnchor="end" className="fill-ink/60 text-[10px]">
                 {line.label}
               </text>
             </g>
           ))}
           {hoverX !== null ? (
-            <line x1={hoverX} x2={hoverX} y1={PAD_Y} y2={HEIGHT - PAD_Y} className="stroke-white/30" strokeWidth="1" />
+            <line x1={hoverX} x2={hoverX} y1={PAD_Y} y2={HEIGHT - PAD_Y} className="stroke-ink/30" strokeWidth="1" />
           ) : null}
         </svg>
         {hover !== null && hoverX !== null && hoverValues.length > 0 ? (
           <div
-            className="pointer-events-none absolute top-3 rounded-lg border border-white/10 bg-black/80 px-3 py-2 font-mono text-[11px] text-zinc-100 shadow-lg"
+            className="pointer-events-none absolute top-3 rounded border border-seam bg-bg px-2 py-1.5 font-mono text-[11px] text-ink shadow-lg"
             style={{
               left: `${hover.cssX}px`,
               transform: hover.alignRight ? "translateX(-100%)" : "translateX(12px)",

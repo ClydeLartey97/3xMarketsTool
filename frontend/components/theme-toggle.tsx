@@ -48,14 +48,14 @@ export function ThemeToggle() {
   useEffect(() => setMounted(true), []);
 
   if (!mounted) {
-    return <div className="h-8 w-[92px] rounded-lg border border-seam bg-well" />;
+    return <div className="h-7 w-[80px] rounded border border-seam" />;
   }
 
   const current = (THEMES.includes(theme as Theme) ? theme : "system") as Theme;
 
   return (
     <div
-      className="flex h-8 items-center rounded-lg border border-seam bg-well p-0.5 text-ink/40"
+      className="flex h-7 items-center rounded border border-seam p-px text-ink/40"
       aria-label="Theme"
       role="group"
     >
@@ -69,10 +69,10 @@ export function ThemeToggle() {
             aria-label={`${LABELS[item]} theme`}
             aria-pressed={selected}
             title={`${LABELS[item]} theme`}
-            className={`flex h-7 w-7 items-center justify-center rounded-md transition-all ${
+            className={`flex h-6 w-6 items-center justify-center rounded-sm ${
               selected
-                ? "bg-surface text-accent shadow-sm"
-                : "hover:bg-surface/60 hover:text-ink/70"
+                ? "bg-surface text-ink"
+                : "hover:text-ink/80"
             }`}
           >
             {ICONS[item]}

@@ -118,25 +118,24 @@ export function PositionBlotter({ refreshKey = 0 }: { refreshKey?: number }) {
   }
 
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5">
-      <div className="sticky-panel-header -mx-5 -mt-5 mb-3 flex items-baseline justify-between gap-2 rounded-t-2xl bg-surface px-5 pb-3 pt-5">
+    <section className="border border-seam px-4 pb-1 pt-4">
+      <div className="sticky-panel-header -mx-4 -mt-4 mb-1 flex items-baseline justify-between gap-2 bg-bg px-4 pb-2 pt-3">
         <div>
-          <p className="eyebrow text-[10px] text-ink/45">Position blotter</p>
-          <h3 className="mt-1 text-base font-semibold text-ink">Open risk book</h3>
+          <h3 className="text-[13px] font-semibold text-ink">Open positions</h3>
         </div>
         <span className="font-mono text-[10px] tracking-wider text-ink/50">
           {openPositions.length} open
         </span>
       </div>
 
-      {loading ? <p className="text-sm text-ink/45">Loading positions...</p> : null}
-      {error ? <p className="text-sm text-ink/45">Open risk book is temporarily unavailable.</p> : null}
+      {loading ? <p className="text-sm text-ink/45">Loading…</p> : null}
+      {error ? <p className="text-sm text-ink/45">Couldn&apos;t load positions.</p> : null}
       {!loading && !error && openPositions.length === 0 ? (
-        <p className="text-sm text-ink/45">No open positions yet.</p>
+        <p className="text-sm text-ink/45">No open positions.</p>
       ) : null}
 
       {openPositions.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border border-seam bg-bg">
+        <div className="overflow-hidden">
           {openPositions.map((item) => (
             <div key={item.id} className="border-b border-seam p-3 last:border-b-0">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -177,20 +176,20 @@ export function PositionBlotter({ refreshKey = 0 }: { refreshKey?: number }) {
         </div>
       ) : null}
 
-      {portfolioLoading ? <p className="mt-3 text-xs text-ink/45">Recomputing aggregate...</p> : null}
+      {portfolioLoading ? <p className="mt-3 text-xs text-ink/45">Updating totals…</p> : null}
       {portfolioError ? <p className="mt-3 text-xs text-price-dn">{portfolioError}</p> : null}
 
       {portfolio ? (
         <div className="mt-4 border-t border-seam pt-4">
           <div className="grid grid-cols-3 gap-2 text-[11px]">
-            <MetricCell label="Book risk" value={formatGbp(portfolio.portfolio_risk_gbp)} tone="dn" strong />
+            <MetricCell label="Total risk" value={formatGbp(portfolio.portfolio_risk_gbp)} tone="dn" strong />
             <MetricCell
-              label="Book likely"
+              label="Total likely"
               value={formatGbp(portfolio.portfolio_likely_gbp)}
               tone={portfolio.portfolio_likely_gbp >= 0 ? "up" : "dn"}
               strong
             />
-            <MetricCell label="Book upside" value={formatGbp(portfolio.portfolio_upside_gbp)} tone="up" strong />
+            <MetricCell label="Total upside" value={formatGbp(portfolio.portfolio_upside_gbp)} tone="up" strong />
           </div>
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 eyebrow text-[10px] text-ink/40">
             <span>{Math.round(portfolio.prob_loss * 100)}% loss probability</span>

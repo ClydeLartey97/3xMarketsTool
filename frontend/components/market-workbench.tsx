@@ -51,7 +51,7 @@ import { DashboardData, Market, PowerBIEmbedConfig, RiskAssessment } from "@/typ
  */
 const PanelSkeleton = ({ height = 200 }: { height?: number }) => (
   <div
-    className="animate-pulse rounded-2xl border border-seam bg-bg"
+    className=" rounded-2xl border border-seam bg-bg"
     style={{ height }}
   />
 );
@@ -82,7 +82,7 @@ const KlinePriceChart = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="flex h-[500px] items-center justify-center rounded-2xl border border-seam bg-surface text-sm text-ink/40">
+      <div className="flex h-[500px] items-center justify-center rounded-2xl border border-seam text-sm text-ink/40">
         Loading chart…
       </div>
     ),
@@ -240,7 +240,7 @@ export function MarketWorkbench({
   }, [risk, bookSaving]);
 
   return (
-    <main className="stagger space-y-8 pb-16">
+    <main className="space-y-6 pb-16">
       {/* 1. Identity strip */}
       <IdentityStrip
         market={market}
@@ -263,7 +263,7 @@ export function MarketWorkbench({
 
       {/* 3. Decision gate */}
       {risk ? (
-        <SectionFrame title="Decision gate" subtitle="Should you put this trade on?">
+        <SectionFrame title="Assessment">
           <DecisionGateStrip data={risk} loading={riskLoading} />
           <BookActionStrip
             data={risk}
@@ -277,14 +277,13 @@ export function MarketWorkbench({
 
       {/* 4. Chart */}
       <SectionFrame
-        title="Price · forecast"
-        subtitle="Spot, modelled distribution, and the events shaping it."
+        title="Price and forecast"
       >
         <ClientErrorBoundary
-          fallbackTitle="Chart engine recovering"
-          fallbackBody="The chart hit a client-side issue. Refresh once. The rest of the page stays live."
+          fallbackTitle="Chart failed to load"
+          fallbackBody="Reload the page to try again."
         >
-          <div className="h-[500px] overflow-hidden rounded-2xl border border-seam bg-surface">
+          <div className="h-[500px] overflow-hidden border border-seam">
             {chartSource ? (
               <KlinePriceChart
                 marketId={market.id}
@@ -312,30 +311,28 @@ export function MarketWorkbench({
       </SectionFrame>
 
       {/* 5. Scenarios */}
-      <SectionFrame title="Scenarios" subtitle="How the three numbers shift under named stress events.">
+      <SectionFrame title="Scenarios">
         <ScenarioCards data={risk} loading={riskLoading} />
       </SectionFrame>
 
       {/* 6. Path fan */}
       <SectionFrame
-        title="Path fan"
-        subtitle="A sample of the simulated price paths behind the three numbers."
+        title="Simulated paths"
         collapsibleOnMobile
         defaultOpen={false}
       >
-        <div className="rounded-2xl border border-seam bg-surface p-4">
+        <div>
           <RiskPathFan data={risk} loading={riskLoading} />
         </div>
       </SectionFrame>
 
       {/* 7. Audit layer */}
       <SectionFrame
-        title="Audit"
-        subtitle="Every coefficient feeding the read, and how each one moves the result."
+        title="Model inputs"
         collapsibleOnMobile
         defaultOpen={false}
       >
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="space-y-4">
           <RiskDecompositionPanel data={risk} loading={riskLoading} />
           <RiskSensitivityLadder data={risk} loading={riskLoading} />
         </div>
@@ -346,21 +343,19 @@ export function MarketWorkbench({
 
       {/* 9. News + events */}
       <SectionFrame
-        title="Market context"
-        subtitle="The news and structured events feeding the model."
+        title="News and events"
         collapsibleOnMobile
         defaultOpen={false}
       >
         <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-seam bg-surface p-4">
+          <div>
             <NewsBriefs items={dashboard?.recent_news.slice(0, 10) ?? []} />
           </div>
-          <div className="rounded-2xl border border-seam bg-surface p-4">
+          <div>
             <EventFeed
               events={dashboard?.recent_events.slice(0, 10) ?? []}
               compact
-              title="Recent structured events"
-              subtitle="Events"
+              title="Events"
             />
           </div>
         </div>
@@ -368,16 +363,15 @@ export function MarketWorkbench({
 
       {/* 10. Decisions + positions */}
       <SectionFrame
-        title="Your book"
-        subtitle="Open positions and the diary of past reads on this market."
+        title="Positions"
         collapsibleOnMobile
         defaultOpen={false}
       >
         <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl border border-seam bg-surface p-4">
+          <div>
             <PositionBlotter refreshKey={decisionRefresh} />
           </div>
-          <div className="rounded-2xl border border-seam bg-surface p-4">
+          <div>
             <DecisionDiary marketId={market.id} refreshKey={decisionRefresh} />
           </div>
         </div>
@@ -385,14 +379,13 @@ export function MarketWorkbench({
 
       {/* 11. Deep calibration + signals */}
       <SectionFrame
-        title="Honesty &amp; signals"
-        subtitle="Long-run calibration and the model's current signal stack."
+        title="Calibration and signals"
         collapsibleOnMobile
         defaultOpen={false}
       >
         <div className="grid gap-4 lg:grid-cols-[1fr_1.6fr]">
           <CalibrationPanel marketId={market.id} />
-          {dashboard ? <SignalStack dashboard={dashboard} /> : <div className="h-40 animate-pulse rounded-2xl border border-seam bg-bg" />}
+          {dashboard ? <SignalStack dashboard={dashboard} /> : <div className="h-40 border border-seam" />}
         </div>
       </SectionFrame>
     </main>
@@ -427,8 +420,7 @@ function MarketPowerBISection({ marketCode }: { marketCode: string }) {
 
   return (
     <SectionFrame
-      title="External report"
-      subtitle="Power BI report scoped to this market."
+      title="Power BI report"
       collapsibleOnMobile
       defaultOpen={false}
     >
@@ -453,45 +445,35 @@ function IdentityStrip({
   onChangeMarket: (code: string) => void;
 }) {
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-4 sm:p-5">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <div className="mb-1.5 flex items-center gap-2">
-            <span className="rounded-md bg-ink/5 px-2 py-0.5 text-[11px] font-medium text-ink/55">
-              {market.code}
-            </span>
-            <span className="text-[11px] text-ink/45">{market.region}</span>
-            <span className="text-[11px] text-ink/30">·</span>
-            <span className="text-[11px] text-ink/45">{market.timezone}</span>
-          </div>
-          <h1 className="text-2xl font-semibold tracking-tight text-ink sm:text-3xl">{market.name}</h1>
-        </div>
-        <div className="flex items-center gap-3">
-          {spot !== undefined ? (
-            <MiniStat label="Spot" value={`$${spot.toFixed(2)}`} />
-          ) : null}
-          {nextH !== undefined ? (
-            <MiniStat label="Next h" value={`$${nextH.toFixed(2)}`} accent />
-          ) : null}
-          {front !== undefined ? (
-            <MiniStat
-              label="Front"
-              value={`${front >= 0 ? "+" : ""}${front.toFixed(2)}`}
-              tone={front >= 0 ? "up" : "dn"}
-            />
-          ) : null}
-          <select
-            value={market.code}
-            onChange={(event) => onChangeMarket(event.target.value)}
-            className="rounded-lg border border-seam bg-bg px-3 py-2 text-sm text-ink outline-none focus:border-seam-hi"
-          >
-            {markets.map((m) => (
-              <option key={m.code} value={m.code}>
-                {m.name} · {m.region}
-              </option>
-            ))}
-          </select>
-        </div>
+    <section className="flex flex-wrap items-end justify-between gap-4 border-b border-seam pb-4">
+      <div>
+        <h1 className="text-xl font-semibold text-ink">{market.name}</h1>
+        <p className="mt-1 text-[12px] text-ink/55">
+          <span className="font-mono">{market.code}</span> · {market.region} · {market.timezone}
+        </p>
+      </div>
+      <div className="flex items-end gap-6">
+        {spot !== undefined ? <MiniStat label="Spot" value={spot.toFixed(2)} /> : null}
+        {nextH !== undefined ? <MiniStat label="Next hour" value={nextH.toFixed(2)} /> : null}
+        {front !== undefined ? (
+          <MiniStat
+            label="Front"
+            value={`${front >= 0 ? "+" : ""}${front.toFixed(2)}`}
+            tone={front >= 0 ? "up" : "dn"}
+          />
+        ) : null}
+        <select
+          value={market.code}
+          onChange={(event) => onChangeMarket(event.target.value)}
+          aria-label="Market"
+          className="h-8 rounded border border-seam bg-bg px-2 text-[13px] text-ink outline-none focus:border-seam-hi"
+        >
+          {markets.map((m) => (
+            <option key={m.code} value={m.code}>
+              {m.name}
+            </option>
+          ))}
+        </select>
       </div>
     </section>
   );
@@ -501,24 +483,16 @@ function MiniStat({
   label,
   value,
   tone,
-  accent,
 }: {
   label: string;
   value: string;
   tone?: "up" | "dn";
-  accent?: boolean;
 }) {
-  const toneClass = accent
-    ? "text-price-up"
-    : tone === "up"
-      ? "text-price-up"
-      : tone === "dn"
-        ? "text-price-dn"
-        : "text-ink";
+  const toneClass = tone === "up" ? "text-price-up" : tone === "dn" ? "text-price-dn" : "text-ink";
   return (
-    <div className="hidden rounded-lg border border-seam bg-bg px-3 py-1.5 text-right sm:block">
-      <p className="text-[11px] font-medium text-ink/40">{label}</p>
-      <p className={`mt-0.5 text-sm font-semibold tabular-nums ${toneClass}`}>{value}</p>
+    <div className="hidden text-right sm:block">
+      <p className="text-[12px] text-ink/50">{label}</p>
+      <p className={`font-mono text-[15px] tabular-nums ${toneClass}`}>{value}</p>
     </div>
   );
 }
@@ -545,21 +519,18 @@ function BookActionStrip({
   onSave: () => void;
 }) {
   return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-seam bg-bg px-4 py-3">
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-ink/45">Your book</p>
-        <p className="mt-1 text-sm text-ink/75">
-          Save this {data.direction} {formatGbp(data.position_gbp)} read so it appears in open positions and the diary.
-        </p>
-        {error ? <p className="mt-1 text-xs text-price-dn">{error}</p> : null}
-      </div>
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-seam pt-3">
+      <p className="text-[13px] text-ink/70">
+        {data.direction === "short" ? "Short" : "Long"} {formatGbp(data.position_gbp)}, {data.horizon_hours}h horizon
+        {error ? <span className="ml-3 text-price-dn">{error}</span> : null}
+      </p>
       <button
         type="button"
         onClick={onSave}
         disabled={saving || saved}
-        className="shrink-0 rounded-lg border border-seam bg-ink px-4 py-2 text-sm font-semibold text-bg transition hover:bg-ink/85 disabled:cursor-not-allowed disabled:border-seam disabled:bg-ink/20 disabled:text-ink/45"
+        className="h-8 shrink-0 rounded border border-ink bg-ink px-3 text-[13px] font-medium text-bg hover:bg-ink/85 disabled:cursor-not-allowed disabled:border-seam disabled:bg-transparent disabled:text-ink/45"
       >
-        {saving ? "Adding..." : saved ? "Added" : "Add to book"}
+        {saving ? "Saving…" : saved ? "Saved" : "Save position"}
       </button>
     </div>
   );
@@ -573,13 +544,11 @@ function BookActionStrip({
  */
 function SectionFrame({
   title,
-  subtitle,
   children,
   collapsibleOnMobile = false,
   defaultOpen = true,
 }: {
   title: string;
-  subtitle?: string;
   children: React.ReactNode;
   collapsibleOnMobile?: boolean;
   defaultOpen?: boolean;
@@ -599,17 +568,16 @@ function SectionFrame({
   const collapsed = collapsibleOnMobile && isMobile && !mobileOpen;
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-2">
       <header
-        className={`flex items-baseline justify-between gap-3 border-b border-seam/60 pb-2 ${
+        className={`flex items-baseline justify-between gap-3 ${
           collapsibleOnMobile ? "cursor-pointer md:cursor-default" : ""
         }`}
         onClick={() => {
           if (collapsibleOnMobile && isMobile) setMobileOpen((v) => !v);
         }}
       >
-        <h2 className="text-sm font-semibold text-ink/70">{title}</h2>
-        {subtitle ? <p className="hidden text-[11px] text-ink/45 sm:block">{subtitle}</p> : null}
+        <h2 className="text-[13px] font-semibold text-ink">{title}</h2>
         {collapsibleOnMobile ? (
           <span className="text-xs text-ink/45 md:hidden">{collapsed ? "+" : "−"}</span>
         ) : null}

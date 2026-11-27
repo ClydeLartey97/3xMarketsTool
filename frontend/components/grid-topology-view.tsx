@@ -81,7 +81,7 @@ export function GridTopologyView({ flows }: { flows: GridFlowsResponse }) {
   }, [flows.buses]);
 
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
+    <section className="rounded-2xl border border-seam p-5">
       <div className="grid gap-4 lg:grid-cols-[1fr_280px]">
         <div className="overflow-hidden rounded-xl border border-seam bg-bg/40">
           <svg viewBox="0 0 1000 600" className="h-[560px] w-full">

@@ -183,10 +183,10 @@ export function MarketOverview({
   const flag = REGION_FLAGS[dashboard.market.region] ?? "🌐";
 
   return (
-    <main className="animate-fade-in space-y-4">
+    <main className=" space-y-4">
 
       {/* Header */}
-      <div className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
+      <div className="rounded-2xl border border-seam p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <div className="flex items-center gap-2 mb-2">
@@ -249,7 +249,7 @@ export function MarketOverview({
               color: "text-ink/70",
             },
           ].map(({ label, value, color }) => (
-            <div key={label} className="rounded-xl border border-seam bg-well p-3">
+            <div key={label} className="rounded-xl border border-seam bg-surface p-3">
               <p className="mb-1.5 eyebrow text-[9px] text-ink/30">{label}</p>
               <p className={`font-mono text-lg font-semibold tabular-nums ${color}`}>{value}</p>
             </div>
@@ -258,7 +258,7 @@ export function MarketOverview({
       </div>
 
       {/* Forward curve */}
-      <div className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
+      <div className="rounded-2xl border border-seam p-5">
         <div className="flex items-center justify-between mb-4">
           <div>
             <p className="mb-1 eyebrow text-[10px] text-ink/35">Forward Curve</p>
@@ -276,7 +276,7 @@ export function MarketOverview({
           </div>
         </div>
 
-        <div className="rounded-xl border border-seam bg-well p-3">
+        <div className="rounded-xl border border-seam bg-surface p-3">
           <svg viewBox={`0 0 ${curve.width} ${curve.height}`} className="w-full" style={{ height: "280px" }}>
             <defs>
               <linearGradient id="fg-gradient" x1="0%" x2="100%" y1="0%" y2="0%">
@@ -357,7 +357,7 @@ export function MarketOverview({
               color: "text-ink/55",
             },
           ].map(({ label, value, color }) => (
-            <div key={label} className="rounded-lg border border-seam bg-well p-3">
+            <div key={label} className="rounded-lg border border-seam bg-surface p-3">
               <p className="mb-1 eyebrow text-[9px] text-ink/28">{label}</p>
               <p className={`font-mono text-sm font-medium tabular-nums ${color}`}>{value}</p>
             </div>

@@ -8,7 +8,7 @@ const SEVERITY_STYLES: Record<string, { badge: string; dot: string }> = {
 
 export function AlertsPanel({ alerts }: { alerts: AlertItem[] }) {
   return (
-    <section className="rounded-2xl border border-seam bg-surface p-5 shadow-panel">
+    <section className="rounded-2xl border border-seam p-5">
       <div className="mb-4 flex items-center justify-between gap-4">
         <div>
           <p className="mb-1 eyebrow text-[10px] text-ink/35">Alerts</p>
@@ -21,14 +21,14 @@ export function AlertsPanel({ alerts }: { alerts: AlertItem[] }) {
 
       <div className="space-y-2">
         {alerts.length === 0 ? (
-          <div className="rounded-xl border border-seam bg-well p-4 text-center">
+          <div className="rounded-xl border border-seam bg-surface p-4 text-center">
             <p className="text-sm text-ink/38">No active alerts · watchlist is clear</p>
           </div>
         ) : (
           alerts.map((alert) => {
             const style = SEVERITY_STYLES[alert.severity] ?? SEVERITY_STYLES.low;
             return (
-              <article key={alert.id} className="rounded-xl border border-seam bg-well p-4">
+              <article key={alert.id} className="rounded-xl border border-seam bg-surface p-4">
                 <div className="flex items-start justify-between gap-3 mb-2">
                   <div className="flex items-center gap-2">
                     <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${style.dot}`} />
