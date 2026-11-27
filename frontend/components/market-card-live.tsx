@@ -114,25 +114,24 @@ export function MarketCardLive({
       onClick={() => router.push(href)}
       className="cursor-pointer border-b border-seam last:border-b-0 hover:bg-surface"
     >
-      <td className="px-3 py-2.5 font-mono text-[12px] text-ink/55">{market.code}</td>
-      <td className="px-3 py-2.5">
+      <td className="max-w-[11rem] truncate px-3 py-2.5 sm:max-w-none">
         <Link href={href} className="text-ink hover:underline" onClick={(e) => e.stopPropagation()}>
           {market.name}
         </Link>
       </td>
       <td className="hidden px-3 py-2.5 text-ink/55 lg:table-cell">{market.region}</td>
-      <td className="px-3 py-2.5 font-mono text-[12px] text-ink/55">{forecast?.currency ?? ""}</td>
+      <td className="hidden px-3 py-2.5 font-mono text-[12px] text-ink/55 sm:table-cell">{forecast?.currency ?? ""}</td>
       <td className={`${cell} text-ink`}>
         {typeof spot === "number" ? spot.toFixed(2) : loading ? <span className="skeleton inline-block h-3.5 w-12 align-middle" /> : "—"}
       </td>
       <td className={`${cell} ${changeTone}`}>
         {typeof change === "number" ? `${change > 0 ? "+" : ""}${change.toFixed(2)}` : "—"}
       </td>
-      <td className={`${cell} text-ink/80`}>{forecast ? forecast.point_estimate.toFixed(2) : "—"}</td>
-      <td className={`${cell} hidden text-ink/60 sm:table-cell`}>
+      <td className={`${cell} hidden text-ink/80 sm:table-cell`}>{forecast ? forecast.point_estimate.toFixed(2) : "—"}</td>
+      <td className={`${cell} hidden text-ink/60 md:table-cell`}>
         {typeof avgPrice === "number" ? avgPrice.toFixed(2) : "—"}
       </td>
-      <td className={`${cell} ${spike !== null && spike > 40 ? "text-price-hot" : "text-ink/60"}`}>
+      <td className={`${cell} hidden sm:table-cell ${spike !== null && spike > 40 ? "text-price-hot" : "text-ink/60"}`}>
         {spike !== null ? `${spike}%` : "—"}
       </td>
     </tr>

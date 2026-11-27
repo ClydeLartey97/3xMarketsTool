@@ -497,7 +497,7 @@ export function PriceChart({
             </button>
           ))}
         </div>
-        <div className="flex flex-wrap gap-1">
+        <div className="hidden flex-wrap gap-1 sm:flex">
           {DRAW_TOOLS.filter((t) => t.value).map((t) => (
             <button
               key={t.value}

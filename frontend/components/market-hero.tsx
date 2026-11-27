@@ -63,7 +63,7 @@ export function MarketHero({
   useEffect(() => {
     const el = bubblesRef.current;
     if (!el || typeof window === "undefined") return;
-    const NAV = 44;
+    const NAV = document.querySelector("header")?.getBoundingClientRect().height ?? 44;
     const observer = new IntersectionObserver(
       ([entry]) => {
         const gone = !entry.isIntersecting && entry.boundingClientRect.bottom <= NAV;
@@ -101,7 +101,6 @@ export function MarketHero({
         data={data}
         loading={loading}
         marketName={marketName}
-        marketCode={marketCode}
         onEdit={handleEdit}
       />
 

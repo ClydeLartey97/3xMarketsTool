@@ -449,7 +449,7 @@ function IdentityStrip({
       <div>
         <h1 className="text-xl font-semibold text-ink">{market.name}</h1>
         <p className="mt-1 text-[12px] text-ink/55">
-          <span className="font-mono">{market.code}</span> · {market.region} · {market.timezone}
+          {market.region} · {market.timezone}
         </p>
       </div>
       <div className="flex items-end gap-6">

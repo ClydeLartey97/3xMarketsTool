@@ -48,15 +48,14 @@ export default async function HomePage() {
           <table className="w-full border-collapse text-[13px]">
             <thead>
               <tr className="border-b border-seam bg-surface text-[12px] text-ink/55">
-                <th className="px-3 py-2 text-left font-medium">Code</th>
                 <th className="px-3 py-2 text-left font-medium">Market</th>
                 <th className="hidden px-3 py-2 text-left font-medium lg:table-cell">Region</th>
-                <th className="px-3 py-2 text-left font-medium">Ccy</th>
+                <th className="hidden px-3 py-2 text-left font-medium sm:table-cell">Ccy</th>
                 <th className={th}>Spot</th>
                 <th className={th}>Chg 1h</th>
-                <th className={th}>Next hour</th>
-                <th className={`${th} hidden sm:table-cell`}>24h avg</th>
-                <th className={th}>Spike prob.</th>
+                <th className={`${th} hidden sm:table-cell`}>Next hour</th>
+                <th className={`${th} hidden md:table-cell`}>24h avg</th>
+                <th className={`${th} hidden sm:table-cell`}>Spike prob.</th>
               </tr>
             </thead>
             <tbody>

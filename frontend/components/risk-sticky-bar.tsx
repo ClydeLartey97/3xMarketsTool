@@ -6,16 +6,16 @@
  */
 import { useState } from "react";
 
+import { useHeaderHeight } from "@/lib/use-header-height";
+
 import type { RiskAssessment } from "@/lib/api";
 
-const APP_NAV_HEIGHT_PX = 44; // matches the sticky header in app-shell.tsx
 
 export type RiskStickyBarProps = {
   visible: boolean;
   data: RiskAssessment | null;
   loading: boolean;
   marketName: string;
-  marketCode: string;
   onEdit: () => void;
 };
 
@@ -33,10 +33,10 @@ export function RiskStickyBar({
   data,
   loading,
   marketName,
-  marketCode,
   onEdit,
 }: RiskStickyBarProps) {
   const [mobileExpandRequested, setMobileExpandRequested] = useState(false);
+  const headerHeight = useHeaderHeight();
   const mobileExpanded = visible && mobileExpandRequested;
 
   const risk = data ? formatGbp(data.risk_gbp) : loading ? "…" : "—";
@@ -52,7 +52,7 @@ export function RiskStickyBar({
         className={`fixed inset-x-0 z-40 hidden border-b border-seam bg-bg sm:block ${
           visible ? "" : "pointer-events-none invisible"
         }`}
-        style={{ top: APP_NAV_HEIGHT_PX }}
+        style={{ top: headerHeight }}
       >
         <div className="mx-auto flex h-9 max-w-[1440px] items-center gap-6 px-6 text-[13px]">
           <span className="truncate text-ink/70">{marketName}</span>
@@ -77,19 +77,15 @@ export function RiskStickyBar({
       {/* Mobile (< sm): slim top bar that can expand to a sheet */}
       <div
         aria-hidden={!visible}
-        className={`fixed inset-x-0 z-40 border-b border-seam bg-bg sm:hidden ${
-          visible ? "translate-y-0" : "-translate-y-full"
-        }`}
-        style={{ top: APP_NAV_HEIGHT_PX }}
+        className={`fixed inset-x-0 z-40 border-b border-seam bg-bg sm:hidden ${visible ? "" : "pointer-events-none invisible"}`}
+        style={{ top: headerHeight }}
       >
         <button
           type="button"
           onClick={() => setMobileExpandRequested((v) => !v)}
           className="flex w-full items-center gap-3 px-4 py-2 text-left"
         >
-          <span className="font-mono text-[12px] text-ink/55">
-            {marketCode}
-          </span>
+          <span className="max-w-[9rem] truncate text-[12px] text-ink/60">{marketName}</span>
           <span className="inline-flex items-baseline gap-1.5">
             <span className="text-xs font-medium text-ink/40">Risk</span>
             <span className="text-sm font-semibold tabular-nums text-price-dn">{risk}</span>

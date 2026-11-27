@@ -52,6 +52,23 @@ export function AppShell({ children }: { children: ReactNode }) {
             <ThemeToggle />
           </div>
         </div>
+        <nav className="flex gap-5 overflow-x-auto border-t border-seam px-6 md:hidden" aria-label="Sections">
+          {navItems.map((item) => {
+            const active =
+              pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`shrink-0 border-b-2 py-2 text-[13px] ${
+                  active ? "border-ink text-ink" : "border-transparent text-ink/55"
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
       </header>
 
       <div className="mx-auto max-w-[1440px] px-6 py-6">{children}</div>
