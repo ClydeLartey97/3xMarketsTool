@@ -93,9 +93,13 @@ a { color: inherit; text-decoration: none; }
   font-feature-settings: "tnum";
 }
 
+/* "font-mono" marks data (prices, P&L, codes). It deliberately uses the UI
+   sans with tabular figures rather than a monospace face, so numbers still
+   line up in columns. */
 .font-mono {
-  font-family: var(--font-mono), ui-monospace, Menlo, Consolas, monospace;
+  font-family: var(--font-sans), "Helvetica Neue", Arial, sans-serif;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
 }
 
 .dark-scroll::-webkit-scrollbar { width: 6px; height: 6px; }

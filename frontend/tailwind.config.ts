@@ -47,7 +47,8 @@ const config: Config = {
       fontFamily: {
         sans:    ["var(--font-sans)", "Helvetica Neue", "Arial", "sans-serif"],
         display: ["var(--font-sans)", "Helvetica Neue", "Arial", "sans-serif"],
-        mono:    ["var(--font-mono)", "ui-monospace", "Menlo", "Consolas", "monospace"],
+        // Data text uses the sans with tabular figures (see globals.css).
+        mono:    ["var(--font-sans)", "Helvetica Neue", "Arial", "sans-serif"],
       },
       letterSpacing: {
         tight: "0",
