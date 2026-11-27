@@ -300,6 +300,23 @@ export function PriceChart({
     });
     if (!chart) return;
     chart.setStyles({ candle: { type: chartType } });
+    // Canvas text can't read CSS variables; resolve the self-hosted Plex Mono
+    // family name next/font generated and hand it to the chart.
+    const monoFamily = getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim();
+    if (monoFamily) {
+      chart.setStyles({
+        xAxis: { tickText: { family: monoFamily } },
+        yAxis: { tickText: { family: monoFamily } },
+        crosshair: {
+          horizontal: { text: { family: monoFamily } },
+          vertical: { text: { family: monoFamily } },
+        },
+        candle: {
+          tooltip: { text: { family: monoFamily } },
+          priceMark: { last: { text: { family: monoFamily } } },
+        },
+      });
+    }
     chartRef.current = chart;
 
     return () => {

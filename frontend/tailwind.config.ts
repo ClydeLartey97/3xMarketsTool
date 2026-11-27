@@ -45,9 +45,9 @@ const config: Config = {
         danger:   "rgb(var(--price-dn) / <alpha-value>)",
       },
       fontFamily: {
-        sans:    ["-apple-system", "BlinkMacSystemFont", "Inter", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
-        display: ["-apple-system", "BlinkMacSystemFont", "Inter", "Segoe UI", "Helvetica Neue", "Arial", "sans-serif"],
-        mono:    ["SF Mono", "SFMono-Regular", "ui-monospace", "Menlo", "Consolas", "monospace"],
+        sans:    ["var(--font-sans)", "Helvetica Neue", "Arial", "sans-serif"],
+        display: ["var(--font-sans)", "Helvetica Neue", "Arial", "sans-serif"],
+        mono:    ["var(--font-mono)", "ui-monospace", "Menlo", "Consolas", "monospace"],
       },
       letterSpacing: {
         tight: "0",

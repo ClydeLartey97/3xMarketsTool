@@ -50,7 +50,7 @@ The UI was deliberately redesigned to look like a plain trading tool, not a temp
 
 - Flat: no gradients, glows, drop shadows, blur, or entrance/scroll animations.
 - Square-ish corners (2–4px), hairline `border-seam` borders, neutral greys. Colour only for price up/down/warnings.
-- One sans typeface for UI, monospace tabular numbers for data. Prefer tables and divided lists over cards-in-cards.
+- Fonts: **IBM Plex Sans** for UI text and **IBM Plex Mono** for numbers/codes (both via `next/font` in `app/layout.tsx`). Don't use the stock "AI template" fonts — Inter, Geist, Space Grotesk, Poppins, DM Sans, Plus Jakarta Sans, JetBrains Mono. Prefer tables and divided lists over cards-in-cards.
 - Plain copy: short literal headings ("Scenarios", "Positions"), no eyebrow labels, taglines or marketing sentences.
 - **Keep the logo:** the Newsreader serif "3xMarkets" wordmark with the green (#10b981) italic "x" in `components/app-shell.tsx`. The serif is for the logo only.
 - Theme tokens live in `frontend/app/globals.css` and `frontend/tailwind.config.ts`.
