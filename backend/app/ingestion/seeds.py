@@ -845,12 +845,15 @@ def seed_database(db: Session) -> None:
                 db.flush()
                 populate_event_analogues(new_event, db)
 
-    from app.services.auth import hash_password
+    from app.services.auth import hash_password, verify_password
 
     demo_email = settings.demo_user_email.lower()
     demo_user = db.scalar(select(User).where(User.email == demo_email))
     if demo_user:
-        if demo_user.password_hash == "demo-only":
+        # Keep the demo login in step with DEMO_USER_PASSWORD. Without this,
+        # changing the env var after first seed leaves the old hash in place
+        # and the frontend proxy's auto-login is rejected forever.
+        if not verify_password(settings.demo_user_password, demo_user.password_hash):
             demo_user.password_hash = hash_password(settings.demo_user_password)
     else:
         demo_user = User(

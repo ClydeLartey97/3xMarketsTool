@@ -7,10 +7,10 @@ from typing import Any, Optional
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
+from app.db.session import engine, get_db
 from app.core.rate_limit import RISK_ASSESSMENT_LIMIT, SENSITIVITY_LIMIT, limiter
 from app.models import DemandPoint, Event, Forecast, PricePoint, User, WeatherPoint
 from app.schemas.domain import (
@@ -411,7 +411,20 @@ def _fallback_risk_assessment(
 @limiter.exempt
 def health(background_tasks: BackgroundTasks) -> HealthResponse:
     _schedule_data_refresh(background_tasks)
-    return HealthResponse(status="ok", timestamp=datetime.now(timezone.utc), database="configured")
+    return HealthResponse(status="ok", timestamp=datetime.now(timezone.utc), database=_database_status())
+
+
+def _database_status() -> str:
+    """`ok`, or `error: <ExceptionClass>`. Only the class name is reported so
+    connection strings in driver messages never leave the server. The health
+    endpoint itself stays 200 so a database outage doesn't fail deploys."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return "ok"
+    except Exception as exc:  # noqa: BLE001 - any failure is reported, never raised
+        logger.exception("Database health check failed")
+        return f"error: {type(exc).__name__}"
 
 
 @router.get("/markets", response_model=list[MarketRead])
