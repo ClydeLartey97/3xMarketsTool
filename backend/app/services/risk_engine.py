@@ -55,12 +55,18 @@ _CVAR95_NORMAL = 2.0627
 _CVAR95_T5 = 2.73
 
 # Largest lookback used inside the risk calculation:
-#   - `_recent_returns` uses up to `prices[-168:]`
+#   - `_realised_sigma_price` uses up to `prices[-336:]` (two weeks, so every
+#     hour of the day has enough samples to estimate the daily shape)
+#   - `_recent_returns` fallback uses up to `prices[-168:]`
 #   - congestion tightness uses `prices[-24:]`
 #   - currency lookup uses `prices[-1]`
-# Reading more than this is wasted work. The +72 buffer gives headroom for
-# future lookback bumps without falling back to unbounded reads.
-_RISK_PRICE_HISTORY_LIMIT = 240
+_REALISED_VOL_WINDOW = 336
+_RISK_PRICE_HISTORY_LIMIT = 400
+
+# Upper bound on the horizon σ fed to the simulator, as a fraction of spot.
+# A guard, not a model: beyond this a log-normal path model stops meaning
+# anything for a notional position.
+_MAX_HORIZON_SIGMA = 1.0
 
 
 def _cvar95_multiplier(tail_multiplier: float) -> float:
@@ -132,6 +138,67 @@ def _recent_returns(prices: list[PricePoint], window: int = 168) -> np.ndarray:
         ref = np.maximum(np.abs(values[:-1]), 1.0)
         return diffs / ref
     return np.diff(np.log(values))
+
+
+def _realised_sigma_price(
+    prices: list[PricePoint],
+    horizon_hours: int,
+    window: int = _REALISED_VOL_WINDOW,
+) -> tuple[float | None, int]:
+    """Realised σ of h-hour price changes, in price units.
+
+    Power prices have a strong daily shape (cheap overnight, dear at the
+    evening peak). Scaling hourly log returns by √h treats that predictable
+    shape as random-walk risk and explodes for low-priced markets, so instead:
+
+      1. subtract each hour-of-day's median price (the daily shape — the
+         forecast already carries the expected shape move),
+      2. take h-hour changes of what's left,
+      3. robust σ: max(MAD × 1.4826, ½ std) so spikes count without
+         dominating; fatter tails come from the tail multiplier.
+
+    Returns (σ, sample count), or (None, n) when there isn't enough history.
+    """
+    h = max(1, int(horizon_hours))
+    pts = prices[-window:]
+    if len(pts) < h + 24:
+        return None, 0
+    values = np.array([float(p.price_value) for p in pts], dtype=float)
+    hours = np.array([_as_utc(p.timestamp).hour for p in pts], dtype=int)
+    overall = float(np.median(values))
+    profile = np.array(
+        [float(np.median(values[hours == hr])) if (hours == hr).any() else overall for hr in range(24)]
+    )
+    residual = values - profile[hours]
+    changes = residual[h:] - residual[:-h]
+    if changes.size < 12:
+        return None, int(changes.size)
+    mad_sigma = 1.4826 * float(np.median(np.abs(changes - np.median(changes))))
+    sigma = max(mad_sigma, 0.5 * float(np.std(changes, ddof=0)))
+    return float(sigma), int(changes.size)
+
+
+def _horizon_sigma_price(
+    prices: list[PricePoint], horizon_hours: int, spot: float
+) -> tuple[float, int]:
+    """Realised h-hour σ in price units, falling back to the hourly-return
+    estimate (capped) when history is too short for the shape-aware one."""
+    sigma, n_obs = _realised_sigma_price(prices, horizon_hours)
+    if sigma is not None:
+        return sigma, n_obs
+    returns = _recent_returns(prices)
+    fallback = min(_hourly_vol(returns) * np.sqrt(max(1.0, horizon_hours)), _MAX_HORIZON_SIGMA)
+    return float(fallback * abs(spot)), int(returns.size)
+
+
+def _convexity_drift(sigma_hourly: float, tail_multiplier: float) -> float:
+    """−½σ² per hour, with σ as the simulator applies it (× tail multiplier).
+
+    The simulator draws log returns, so without this the *median* path hits
+    the target and the *mean* lands exp(½σ²h) above it — which inflated
+    "Likely" whenever σ was large."""
+    sigma_eff = float(sigma_hourly) * float(tail_multiplier)
+    return -0.5 * sigma_eff * sigma_eff
 
 
 def _hourly_vol(returns: np.ndarray) -> float:
@@ -393,9 +460,6 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     )
     prices = list(reversed(recent_desc))
     spot = prices[-1].price_value if prices else chosen.point_estimate
-    returns = _recent_returns(prices)
-    sigma_h = _hourly_vol(returns)
-    sigma_horizon = sigma_h * np.sqrt(max(1.0, inputs.horizon_hours))
 
     # 3) LLM-conditioned context
     news = _recent_market_articles(db, market)
@@ -435,18 +499,22 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     if spot <= 0:
         spot = max(point, 1.0)
 
-    # Source 2 — realised σ from recent prices, scaled to the horizon.
-    sigma_realised_price = sigma_h * np.sqrt(max(1.0, inputs.horizon_hours)) * spot
+    # Source 2 — realised σ of h-hour price changes, daily shape removed.
+    horizon_h = max(1.0, float(inputs.horizon_hours))
+    sigma_realised_price, n_obs_int = _horizon_sigma_price(prices, inputs.horizon_hours, spot)
+    n_obs = float(n_obs_int)
+    # Equivalent hourly σ, for display only.
+    sigma_h = (sigma_realised_price / spot) / np.sqrt(horizon_h)
 
     # Sample-size-weighted blend, tail multiplier baked into the simulator
     # call below (not into σ here — keeps the units clean).
-    n_obs = float(returns.size)
     w_realised = min(1.0, n_obs / 168.0)
     sigma_price_horizon = (1.0 - w_realised) * sigma_model + w_realised * sigma_realised_price
 
     # Convert horizon-σ in price units → hourly σ in log-return space, which
-    # is what the simulator expects.
-    sigma_hourly = (sigma_price_horizon / spot) / np.sqrt(max(1.0, inputs.horizon_hours))
+    # is what the simulator expects. Capped as a guard.
+    sigma_horizon_rel = min(sigma_price_horizon / spot, _MAX_HORIZON_SIGMA)
+    sigma_hourly = sigma_horizon_rel / np.sqrt(horizon_h)
 
     # Drift in log-return space. Forecast point already encodes the model
     # drift; pull (forecast - spot) into a per-hour log return, then add the
@@ -510,12 +578,16 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         # native price-currency notional for the simulator.
         position_native = (inputs.position_gbp / max(fx, 1e-6)) * hedge_ratio
 
+    tail_multiplier = float(context["tail_multiplier"])
+    convexity_hourly = _convexity_drift(sigma_hourly, tail_multiplier)
+    drift_hourly_sim = drift_hourly + convexity_hourly
+
     base_cfg = SimConfig(
         n_paths=int(inputs.n_paths),
         horizon_hours=int(inputs.horizon_hours),
         spot=float(spot),
         sigma_hourly=float(sigma_hourly),
-        drift_hourly=float(drift_hourly),
+        drift_hourly=float(drift_hourly_sim),
         tail_multiplier=float(context["tail_multiplier"]),
         asymmetry=float(context["asymmetry"]),
         seed=inputs.random_seed,
@@ -549,8 +621,10 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         paired_spot = float(paired_prices[-1].price_value)
         if paired_spot <= 0:
             paired_spot = max(float(paired_prices[-1].price_value), 1.0)
-        paired_returns = _recent_returns(paired_prices)
-        paired_sigma_h = _hourly_vol(paired_returns)
+        paired_sigma_price, _ = _horizon_sigma_price(paired_prices, inputs.horizon_hours, paired_spot)
+        paired_sigma_h = min(paired_sigma_price / paired_spot, _MAX_HORIZON_SIGMA) / np.sqrt(
+            max(1.0, float(inputs.horizon_hours))
+        )
         paired_currency = (getattr(paired_prices[-1], "currency", None)) or "USD"
         paired_fx = fx_to_gbp(paired_currency)
 
@@ -565,7 +639,8 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
             horizon_hours=int(inputs.horizon_hours),
             spot=float(paired_spot),
             sigma_hourly=float(paired_sigma_h),
-            drift_hourly=0.0,  # no forecast → drift-flat is the honest baseline
+            # No forecast → mean-flat is the honest baseline.
+            drift_hourly=_convexity_drift(paired_sigma_h, float(context["tail_multiplier"])),
             tail_multiplier=float(context["tail_multiplier"]),
             asymmetry=0.0,
             seed=paired_seed,
@@ -664,7 +739,11 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
             horizon_hours=int(inputs.horizon_hours),
             spot=shocked_spot,
             sigma_hourly=float(sigma_hourly * scenario.sigma_multiplier),
-            drift_hourly=float(drift_hourly + scenario.drift_shift),
+            drift_hourly=float(
+                drift_hourly
+                + scenario.drift_shift
+                + _convexity_drift(sigma_hourly * scenario.sigma_multiplier, tail_multiplier)
+            ),
             tail_multiplier=float(context["tail_multiplier"]),
             asymmetry=float(context["asymmetry"]),
             seed=(inputs.random_seed + index + 1) if inputs.random_seed is not None else None,
@@ -746,16 +825,16 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         # Realised volatility group
         {"key": "sigma_hourly_realised", "label": "Realised hourly σ", "value": round(float(sigma_h), 6),
          "unit": "log-return/hr", "group": "realised_vol",
-         "description": "Robust σ of recent hourly log returns (MAD-based)."},
+         "description": "Realised σ at horizon ÷ spot ÷ √h. Shown for comparison only."},
         {"key": "sigma_realised_horizon_price", "label": "Realised σ at horizon (price)", "value": round(float(sigma_realised_price), 4),
          "unit": price_currency + "/MWh", "group": "realised_vol",
-         "description": "Realised hourly σ × √h × spot, in price units."},
-        {"key": "n_observed_returns", "label": "# realised returns", "value": float(returns.size),
+         "description": "Robust σ of h-hour price changes after removing the daily hour-of-day shape."},
+        {"key": "n_observed_returns", "label": "# realised changes", "value": n_obs,
          "unit": "count", "group": "realised_vol",
-         "description": "Sample size used for realised vol; drives the blend weight."},
+         "description": "Number of h-hour changes used for realised σ; drives the blend weight."},
         {"key": "realised_vol_weight", "label": "Realised-vol blend weight", "value": round(float(w_realised), 4),
          "unit": "ratio", "group": "realised_vol",
-         "description": "Weight on realised vs. model σ; saturates at 1.0 with ≥ 168h of returns."},
+         "description": "Weight on realised vs. model σ; saturates at 1.0 with ≥ 168 realised changes."},
         {"key": "sigma_price_horizon_blend", "label": "Blended σ at horizon (price)", "value": round(float(sigma_price_horizon), 4),
          "unit": price_currency + "/MWh", "group": "realised_vol",
          "description": "(1−w)·σ_model + w·σ_realised. Pre-tail-multiplier."},
@@ -775,7 +854,13 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
          "description": "0.05 · σ_h · asymmetry · catalyst_severity. Adds to base drift."},
         {"key": "drift_hourly_total", "label": "Total hourly drift (μ)", "value": round(float(drift_hourly), 6),
          "unit": "log-return/hr", "group": "llm",
-         "description": "μ_base + μ_asym. Fed to the simulator."},
+         "description": "μ_base + μ_asym, before the convexity correction."},
+        {"key": "convexity_drift_hourly", "label": "Convexity correction (−½σ²)", "value": round(float(convexity_hourly), 6),
+         "unit": "log-return/hr", "group": "llm",
+         "description": "Keeps the mean simulated price on the forecast rather than exp(½σ²h) above it."},
+        {"key": "drift_hourly_simulated", "label": "Drift fed to simulator", "value": round(float(drift_hourly_sim), 6),
+         "unit": "log-return/hr", "group": "llm",
+         "description": "Total μ plus the convexity correction."},
         {"key": "cvar_multiplier", "label": "CVaR multiplier", "value": round(float(_cvar95_multiplier(float(context["tail_multiplier"]))), 4),
          "unit": "x", "group": "llm",
          "description": "Closed-form CVaR multiplier (Gaussian → t(5) blend) — informational; the headline CVaR is empirical."},
@@ -839,7 +924,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     equation = (
         f"P&L = direction × position_native × (P_T − P_0) × FX_to_GBP, "
         f"where P_t follows GBM-with-tails: dlnP = μ dt + σ·tail × dW; "
-        f"μ = {drift_hourly:.5f}/hr, σ = {sigma_hourly:.5f}/hr, "
+        f"μ = {drift_hourly_sim:.5f}/hr (incl. −½σ²), σ = {sigma_hourly:.5f}/hr, "
         f"tail = {context['tail_multiplier']:.2f}, n_paths = {inputs.n_paths}."
     )
     # E.4 — surface the congestion overlay alongside the LLM tail multiplier

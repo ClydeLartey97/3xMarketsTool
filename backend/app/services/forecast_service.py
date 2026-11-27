@@ -6,6 +6,7 @@ from threading import Lock
 import numpy as np
 import pandas as pd
 from sqlalchemy import delete, desc, select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -42,6 +43,26 @@ def _cache_get(market_code: str, forecaster_name: str, horizon_hours: int) -> tu
 def _cache_set(market_code: str, forecaster_name: str, forecasts: list[Forecast], metrics: dict[str, float]) -> None:
     with _forecast_cache_lock:
         _forecast_cache[(market_code, forecaster_name)] = (forecasts, metrics, datetime.now(timezone.utc))
+
+
+def _reattach_forecasts(db: Session, forecasts: list[Forecast]) -> list[Forecast] | None:
+    """Load cached forecasts into the caller's session.
+
+    The cache outlives the request that built it, so its ORM objects belong to
+    a closed session and are expired after that request's commit; touching
+    them raised "not bound to a Session" and pushed every later risk read onto
+    the fallback path. Re-query the same rows by primary key (cheap) instead.
+    Returns None if any row has since been deleted, so the caller rebuilds.
+    """
+    if not forecasts:
+        return None
+    ids = [sa_inspect(f).identity[0] for f in forecasts if sa_inspect(f).identity]
+    if len(ids) != len(forecasts):
+        return None
+    rows = {row.id: row for row in db.scalars(select(Forecast).where(Forecast.id.in_(ids))).all()}
+    if len(rows) != len(ids):
+        return None
+    return [rows[i] for i in ids]
 
 
 def invalidate_forecast_cache(market_code: str | None = None) -> None:
@@ -232,9 +253,9 @@ def run_forecast_for_market(
         cached = _cache_get(market.code, active_forecaster, horizon_hours)
         if cached:
             forecasts, metrics = cached
-            # Check DB still has these forecasts (could have been cleared)
-            if forecasts and db.get(Forecast, forecasts[0].id):
-                return forecasts, metrics
+            reattached = _reattach_forecasts(db, forecasts)
+            if reattached:
+                return reattached, metrics
         stored = _stored_forecasts_if_current(db, market, horizon_hours)
         if stored:
             forecasts, metrics = stored
@@ -252,8 +273,9 @@ def run_forecast_for_market(
             cached = _cache_get(market.code, active_forecaster, horizon_hours)
             if cached:
                 forecasts, metrics = cached
-                if forecasts and db.get(Forecast, forecasts[0].id):
-                    return forecasts, metrics
+                reattached = _reattach_forecasts(db, forecasts)
+                if reattached:
+                    return reattached, metrics
             stored = _stored_forecasts_if_current(db, market, horizon_hours)
             if stored:
                 forecasts, metrics = stored

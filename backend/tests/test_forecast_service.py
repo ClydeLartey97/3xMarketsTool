@@ -110,3 +110,28 @@ def test_stored_forecast_metrics_are_json_safe(db_session) -> None:
         "directional_accuracy": 0.5,
         "spike_precision": 0.0,
     }
+
+
+def test_cached_forecasts_survive_a_closed_session(db_session) -> None:
+    """The process-wide forecast cache outlives the request that filled it.
+
+    Its ORM objects used to stay bound to that request's session, so the next
+    request touching them raised "not bound to a Session" and the risk
+    endpoint silently served its fallback estimate.
+    """
+    from sqlalchemy import select
+
+    from app.models import Market
+    from app.services.forecast_service import run_forecast_for_market
+
+    market = db_session.scalar(select(Market).where(Market.code == "GB_POWER"))
+    first, _ = run_forecast_for_market(db_session, market, horizon_hours=24)
+    assert first
+    db_session.commit()
+    db_session.expunge_all()  # what closing the request's session does
+
+    market = db_session.scalar(select(Market).where(Market.code == "GB_POWER"))
+    second, _ = run_forecast_for_market(db_session, market, horizon_hours=24)
+    assert second
+    # Attribute access must work on the returned objects.
+    assert all(f.point_estimate is not None and f.forecast_for_timestamp for f in second)

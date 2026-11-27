@@ -158,3 +158,68 @@ def test_scenarios_widen_risk(db_session) -> None:
     # (with high probability — these scenarios add positive drift + σ).
     max_scen_risk = max(s["risk_gbp"] for s in stressed["scenarios"])
     assert max_scen_risk >= base["risk_gbp"] * 0.9  # MC noise tolerance
+
+
+# ── Volatility and drift regressions (Nov 2026) ───────────────────────────
+# Hourly log returns scaled by √h treated the daily price shape as random-walk
+# risk and gave ~150% 24h σ on low-priced markets; the log-normal median-vs-
+# mean gap then pushed "Likely" to several hundred percent.
+
+
+def _hourly_series(n_hours: int, *, base: float, shape: float, noise: float, seed: int = 0):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    start = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    points = []
+    for i in range(n_hours):
+        ts = start + timedelta(hours=i)
+        daily = shape * math.sin(2 * math.pi * ts.hour / 24)
+        points.append(SimpleNamespace(timestamp=ts, price_value=base + daily + rng.normal(0, noise)))
+    return points
+
+
+def test_realised_sigma_ignores_the_daily_shape() -> None:
+    from app.services.risk_engine import _realised_sigma_price
+
+    # $30 market swinging ±$20 every day, with only $1 of genuine noise.
+    prices = _hourly_series(336, base=30.0, shape=20.0, noise=1.0)
+    sigma_24, n_obs = _realised_sigma_price(prices, 24)
+    assert sigma_24 is not None and n_obs > 100
+    # Difference of two independent N(0,1) residuals → σ ≈ √2 ≈ 1.4.
+    assert 0.8 < sigma_24 < 2.5, sigma_24
+    # The old method would have read the ±$20 swing as ~100%+ horizon σ.
+    assert sigma_24 / 30.0 < 0.1
+
+
+def test_realised_sigma_needs_enough_history() -> None:
+    from app.services.risk_engine import _realised_sigma_price
+
+    sigma, _ = _realised_sigma_price(_hourly_series(30, base=50.0, shape=5.0, noise=1.0), 24)
+    assert sigma is None
+
+
+def test_convexity_correction_centres_the_mean_on_the_target() -> None:
+    import numpy as np
+
+    from app.services.risk_engine import _convexity_drift
+    from app.services.risk_simulator import SimConfig, simulate_price_paths
+
+    spot, target, h, sigma_h = 30.0, 33.0, 24, 0.08
+    drift = math.log(target / spot) / h + _convexity_drift(sigma_h, 1.0)
+    result = simulate_price_paths(
+        SimConfig(n_paths=40_000, horizon_hours=h, spot=spot, sigma_hourly=sigma_h, drift_hourly=drift, seed=5)
+    )
+    assert float(np.mean(result.terminal_prices)) == pytest.approx(target, rel=0.03)
+
+
+def test_risk_numbers_stay_proportionate(db_session) -> None:
+    """A £10k position must not show risk or likely P&L bigger than itself."""
+    for market_code in ("ERCOT_NORTH", "GB_POWER"):
+        for horizon in (1, 24):
+            result = _assess(db_session, market_code=market_code, horizon_hours=horizon, position_gbp=10_000.0)
+            assert result["risk_gbp"] < 10_000.0, (market_code, horizon, result["risk_gbp"])
+            assert abs(result["likely_gbp"]) < 10_000.0, (market_code, horizon, result["likely_gbp"])
