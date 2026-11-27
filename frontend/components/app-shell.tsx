@@ -23,8 +23,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-bg text-ink">
       <header className="sticky top-0 z-50 border-b border-seam bg-bg">
         <div className="mx-auto flex h-11 max-w-[1440px] items-center gap-8 px-6">
-          <Link href="/" className="text-[15px] font-semibold text-ink" aria-label="3x home">
-            3x
+          <Link href="/" className="flex items-baseline" aria-label="3xMarkets home">
+            <span className="font-logo text-[22px] font-medium leading-none tracking-[-0.01em] text-ink">
+              3<span className="logo-x italic">x</span>Markets
+            </span>
           </Link>
           <nav className="hidden h-full items-stretch gap-5 md:flex">
             {navItems.map((item) => {

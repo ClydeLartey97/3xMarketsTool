@@ -411,13 +411,21 @@ def _fallback_risk_assessment(
 @limiter.exempt
 def health(background_tasks: BackgroundTasks) -> HealthResponse:
     _schedule_data_refresh(background_tasks)
+    # Deliberately does not touch the database: Render polls this every few
+    # seconds, and a query here would keep a serverless Postgres (Neon) awake
+    # around the clock and burn its compute quota. Use /health/db instead.
+    return HealthResponse(status="ok", timestamp=datetime.now(timezone.utc), database="not checked")
+
+
+@public_router.get("/health/db", response_model=HealthResponse)
+@limiter.limit("6/minute")
+def health_db(request: Request, response: Response) -> HealthResponse:
+    """On-demand database check. Reports `ok` or `error: <ExceptionClass>`;
+    only the class name leaves the server, never the driver message."""
     return HealthResponse(status="ok", timestamp=datetime.now(timezone.utc), database=_database_status())
 
 
 def _database_status() -> str:
-    """`ok`, or `error: <ExceptionClass>`. Only the class name is reported so
-    connection strings in driver messages never leave the server. The health
-    endpoint itself stays 200 so a database outage doesn't fail deploys."""
     try:
         with engine.connect() as connection:
             connection.execute(text("SELECT 1"))

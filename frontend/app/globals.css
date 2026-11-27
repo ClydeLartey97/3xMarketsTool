@@ -82,6 +82,12 @@ a { color: inherit; text-decoration: none; }
   }
 }
 
+/* Wordmark: serif with the green italic x. Same green in both themes. */
+.font-logo {
+  font-family: var(--font-logo), "Iowan Old Style", Palatino, Georgia, serif;
+}
+.logo-x { color: #10b981; }
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
