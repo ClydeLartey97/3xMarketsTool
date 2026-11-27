@@ -31,3 +31,5 @@ services:
         value: "false"
       - key: RATE_LIMIT_ENABLED
         value: "true"
+      - key: DATA_REFRESH_INTERVAL_MINUTES
+        value: "180"

@@ -11,6 +11,8 @@
 ---
 3x is now LIVE at 3xmarketstool.netlify.app
 
+Hosting, database and debugging notes: [DEPLOYMENT.md](DEPLOYMENT.md). Context for AI coding assistants: [AGENTS.md](AGENTS.md).
+
 3x is power-market intelligence software for monitoring wholesale electricity markets, forecasting near-term price risk, and translating market news into structured trading context. It covers ERCOT (North + Houston), PJM Western Hub, NYISO Zone J, ISO-NE Mass Hub, Great Britain, EPEX Germany, EPEX France, and Nord Pool SE3.
 
 The backend owns ingestion, feature engineering, forecasting, event extraction, risk scoring, alert generation, and API delivery. The Next.js frontend is a decision-first trading desk: the market page opens on the three numbers a trader cares about (`risk / likely / upside`) and keeps those numbers visible while the user inspects the chart, scenarios, news, events, and audit trail.
