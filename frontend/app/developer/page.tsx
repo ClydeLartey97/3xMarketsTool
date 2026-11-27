@@ -75,7 +75,7 @@ export default function DeveloperPage() {
           <ul className="list-disc space-y-1 pl-4 text-[13px] text-ink/65">
             <li>The backend handles ingestion, features, event extraction and forecasting (gradient boosting by default).</li>
             <li>Forecasts are cached for 15 minutes unless a data refresh invalidates them.</li>
-            <li>A scheduled job pulls fresh prices for every market every 30 minutes.</li>
+            <li>Fresh prices are pulled for every market every 3 hours in production (DATA_REFRESH_INTERVAL_MINUTES).</li>
             <li>Power BI embedding is optional and only active when service-principal settings are present.</li>
           </ul>
           <pre className="mt-3 overflow-x-auto bg-surface px-3 py-2 font-mono text-[12px] text-ink/75">{`cd backend

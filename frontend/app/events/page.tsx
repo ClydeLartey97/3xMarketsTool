@@ -14,7 +14,7 @@ export default async function EventsPage() {
         <PageHeader
           title="Events"
           description="Market events extracted from news and operator notices, with type, region, severity and estimated price impact."
-          meta={`${events.length} events · refreshed every 30 min`}
+          meta={`${events.length} events · refreshed every 3 hours`}
         />
         <EventFeed events={events} title="All events" />
       </main>

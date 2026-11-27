@@ -7,7 +7,7 @@ import {
 } from "@/lib/api";
 
 // ISR: the page is served from the CDN and re-rendered at most every
-// 5 minutes. Source data only refreshes every ~30 min, so visitors get the
+// 5 minutes. Source data only refreshes every ~3 hours in production, so visitors get the
 // same content either way — but each visit no longer invokes a server
 // function or wakes the free-tier backend/database. (Avoid `force-dynamic`:
 // it triggers a Next 16 Turbopack bug in `staticPathsWorker.loadStaticPaths`
@@ -40,7 +40,7 @@ export default async function HomePage() {
         <div className="mb-4 flex items-baseline justify-between gap-4">
           <h1 className="text-lg font-semibold">Markets</h1>
           <p className="text-[12px] text-ink/50">
-            Prices per MWh · refreshed every 30 min
+            Prices per MWh · refreshed every 3 hours
           </p>
         </div>
 
