@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   init,
   dispose,
@@ -40,7 +40,16 @@ const DRAW_TOOLS: Array<{ label: string; value: string; tip: string }> = [
   { label: "Note", value: "simpleAnnotation", tip: "Annotation marker" },
 ];
 
-function buildKlineData(
+/** Bar width. Longer ranges use wider bars so the whole window fits on screen. */
+export type ChartBucket = "1h" | "4h" | "1d";
+
+const BUCKET_MS: Record<ChartBucket, number> = {
+  "1h": 3_600_000,
+  "4h": 4 * 3_600_000,
+  "1d": 24 * 3_600_000,
+};
+
+function buildHourlyKline(
   history: ChartHistoryPoint[],
   forecast: ChartForecastPoint[],
 ): { kline: KLineData[]; forecastStartMs: number | null } {
@@ -83,6 +92,84 @@ function buildKlineData(
 }
 
 /**
+ * Aggregate hourly prints into real OHLC bars of `bucket` width (UTC-aligned).
+ * Forecast hours are aggregated the same way, starting with the first bucket
+ * after the last observed one, so timestamps stay unique and ascending.
+ */
+function buildBucketedKline(
+  history: ChartHistoryPoint[],
+  forecast: ChartForecastPoint[],
+  bucket: ChartBucket,
+): { kline: KLineData[]; forecastStartMs: number | null } {
+  const size = BUCKET_MS[bucket];
+  const kline: KLineData[] = [];
+  let current: KLineData | null = null;
+
+  const sorted = history
+    .map((h) => ({ ts: new Date(h.timestamp).getTime(), value: h.value }))
+    .filter((h) => Number.isFinite(h.ts) && Number.isFinite(h.value))
+    .sort((a, b) => a.ts - b.ts);
+
+  for (const h of sorted) {
+    const start = Math.floor(h.ts / size) * size;
+    if (!current || current.timestamp !== start) {
+      if (current) kline.push(current);
+      current = { timestamp: start, open: h.value, high: h.value, low: h.value, close: h.value };
+    } else {
+      current.high = Math.max(current.high, h.value);
+      current.low = Math.min(current.low, h.value);
+      current.close = h.value;
+    }
+  }
+  if (current) kline.push(current);
+
+  const lastObserved = kline.length ? kline[kline.length - 1].timestamp : -Infinity;
+  let prevClose = kline.length ? kline[kline.length - 1].close : null;
+  let forecastStartMs: number | null = null;
+  let pending: KLineData | null = null;
+
+  for (const f of forecast) {
+    const ts = new Date(f.timestamp).getTime();
+    const start = Math.floor(ts / size) * size;
+    if (!Number.isFinite(start) || start <= lastObserved) continue;
+    if (!pending || pending.timestamp !== start) {
+      if (pending) {
+        kline.push(pending);
+        prevClose = pending.close;
+      }
+      pending = {
+        timestamp: start,
+        open: prevClose ?? f.point,
+        high: f.upper,
+        low: f.lower,
+        close: f.point,
+        forecast: 1,
+        forecast_lower: f.lower,
+        forecast_upper: f.upper,
+      } as KLineData;
+      forecastStartMs ??= start;
+    } else {
+      pending.high = Math.max(pending.high, f.upper);
+      pending.low = Math.min(pending.low, f.lower);
+      pending.close = f.point;
+    }
+  }
+  if (pending) kline.push(pending);
+
+  return { kline, forecastStartMs };
+}
+
+function buildKlineData(
+  history: ChartHistoryPoint[],
+  forecast: ChartForecastPoint[],
+  bucket: ChartBucket,
+): { kline: KLineData[]; forecastStartMs: number | null } {
+  return bucket === "1h"
+    ? buildHourlyKline(history, forecast)
+    : buildBucketedKline(history, forecast, bucket);
+}
+
+/**
  * Three price levels derived from the active risk assessment, drawn as
  * locked horizontal lines on the chart so the user can see where each
  * bubble's P&L lands relative to the live market.
@@ -100,6 +187,10 @@ export type PriceChartProps = {
   timezoneLabel?: string;
   onCrosshair?: (payload: CrosshairPayload | null) => void;
   riskOverlay?: RiskOverlay | null;
+  /** Bar width; defaults to hourly. */
+  bucket?: ChartBucket;
+  /** Controls rendered at the left of the chart toolbar (e.g. date range). */
+  toolbarStart?: ReactNode;
 };
 
 function klineFromTick(point: ChartHistoryPoint, previousClose: number | null): KLineData | null {
@@ -124,6 +215,8 @@ export function PriceChart({
   timezoneLabel,
   onCrosshair,
   riskOverlay,
+  bucket = "1h",
+  toolbarStart,
 }: PriceChartProps) {
   const containerId = useId().replace(/[:]/g, "_");
   const chartRef = useRef<Chart | null>(null);
@@ -135,7 +228,10 @@ export function PriceChart({
   const [activeTool, setActiveTool] = useState<string>("");
   const [overlayIds, setOverlayIds] = useState<string[]>([]);
 
-  const { kline, forecastStartMs } = useMemo(() => buildKlineData(history, forecast), [history, forecast]);
+  const { kline, forecastStartMs } = useMemo(
+    () => buildKlineData(history, forecast, bucket),
+    [history, forecast, bucket],
+  );
 
   // Init chart
   useEffect(() => {
@@ -219,12 +315,19 @@ export function PriceChart({
     if (!chart) return;
     chart.applyNewData(kline);
     lastCloseRef.current = kline.length ? kline[kline.length - 1].close : null;
+    // Fit the whole selected range on screen (klinecharts allows 1-50px bars).
+    const width = (containerRef.current?.clientWidth ?? 0) - 70;
+    if (width > 0 && kline.length > 0) {
+      chart.setBarSpace(Math.min(50, Math.max(1, width / kline.length)));
+      chart.scrollToRealTime();
+    }
   }, [kline]);
 
   // Live stream tick -> imperative KLineCharts incremental update
   useEffect(() => {
     const chart = chartRef.current;
-    if (!chart || !livePriceTick) return;
+    // Live ticks are hourly prints; they only make sense on hourly bars.
+    if (!chart || !livePriceTick || bucket !== "1h") return;
     const key = `${livePriceTick.timestamp}:${livePriceTick.value}`;
     if (lastLiveTickRef.current === key) return;
     const next = klineFromTick(livePriceTick, lastCloseRef.current);
@@ -232,7 +335,7 @@ export function PriceChart({
     chart.updateData(next);
     lastCloseRef.current = next.close;
     lastLiveTickRef.current = key;
-  }, [livePriceTick]);
+  }, [livePriceTick, bucket]);
 
   // Forecast band overlay (rectangle from forecast start to chart end)
   useEffect(() => {
@@ -358,24 +461,25 @@ export function PriceChart({
     setOverlayIds((current) => current.slice(0, -1));
   };
 
+  const toolButton =
+    "h-7 rounded border border-seam px-2 text-[12px] text-ink/65 hover:border-seam-hi hover:text-ink";
+
   return (
-    <div className="rounded-2xl border border-seam p-3">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="flex rounded-lg border border-seam bg-bg p-0.5">
+    <div>
+      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        {toolbarStart}
+        <div className="flex h-7 divide-x divide-seam rounded border border-seam">
           {([CandleType.Area, CandleType.CandleSolid, CandleType.Ohlc] as ChartType[]).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setChartType(t)}
-              className={`rounded px-2.5 py-1 text-[11px] eyebrow transition ${
-                chartType === t ? "bg-ink/10 text-ink" : "text-ink/45 hover:text-ink/70"
-              }`}
+              className={`px-2 text-[12px] ${chartType === t ? "bg-ink text-bg" : "text-ink/60 hover:text-ink"}`}
             >
               {t === CandleType.Area ? "Line" : t === CandleType.CandleSolid ? "Candle" : "OHLC"}
             </button>
           ))}
         </div>
-        <div className="h-5 w-px bg-seam" />
         <div className="flex flex-wrap gap-1">
           {DRAW_TOOLS.filter((t) => t.value).map((t) => (
             <button
@@ -383,25 +487,15 @@ export function PriceChart({
               type="button"
               title={t.tip}
               onClick={() => setActiveTool(t.value)}
-              className="rounded border border-seam bg-bg px-2.5 py-1 text-[11px] text-ink/70 hover:border-seam-hi hover:text-ink"
+              className={toolButton}
             >
               {t.label}
             </button>
           ))}
-        </div>
-        <div className="ml-auto flex gap-1">
-          <button
-            type="button"
-            onClick={handleUndo}
-            className="rounded border border-seam bg-bg px-2.5 py-1 text-[11px] text-ink/60 hover:text-ink"
-          >
+          <button type="button" onClick={handleUndo} className={toolButton}>
             Undo
           </button>
-          <button
-            type="button"
-            onClick={handleClear}
-            className="rounded border border-seam bg-bg px-2.5 py-1 text-[11px] text-ink/60 hover:text-ink"
-          >
+          <button type="button" onClick={handleClear} className={toolButton}>
             Clear
           </button>
         </div>
@@ -409,10 +503,10 @@ export function PriceChart({
       <div
         ref={containerRef}
         id={containerId}
-        className="h-[560px] w-full overflow-hidden rounded-xl border border-seam bg-bg"
+        className="h-[520px] w-full overflow-hidden border border-seam bg-bg"
       />
-      <p className="mt-2 px-1 text-[11px] text-ink/40">
-        Scroll to zoom · drag axes to scale · click drawing tools then click two points · forecast band shaded ahead of last print.
+      <p className="mt-1 text-[12px] text-ink/45">
+        Scroll to zoom, drag to pan. Shaded band is the forecast.
       </p>
     </div>
   );

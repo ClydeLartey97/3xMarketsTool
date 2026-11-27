@@ -283,7 +283,7 @@ export function MarketWorkbench({
           fallbackTitle="Chart failed to load"
           fallbackBody="Reload the page to try again."
         >
-          <div className="h-[500px] overflow-hidden border border-seam">
+          <div>
             {chartSource ? (
               <KlinePriceChart
                 marketId={market.id}
@@ -302,7 +302,7 @@ export function MarketWorkbench({
                 riskOverlay={riskOverlay}
               />
             ) : (
-              <div className="flex h-full items-center justify-center text-sm text-ink/40">
+              <div className="flex h-[520px] items-center justify-center border border-seam text-[13px] text-ink/50">
                 Loading chart…
               </div>
             )}

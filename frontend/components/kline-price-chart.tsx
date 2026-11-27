@@ -4,10 +4,18 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   PriceChart,
+  type ChartBucket,
   type ChartForecastPoint,
   type ChartHistoryPoint,
   type RiskOverlay,
 } from "@/components/price-chart";
+import {
+  HISTORY_PRESETS,
+  useMarketHistory,
+  windowForPreset,
+  type HistoryPreset,
+  type HistoryWindow,
+} from "@/lib/use-market-history";
 import {
   getMarketTimeseries,
   type MarketTimeseriesPoint,
@@ -37,6 +45,27 @@ const SEVERITY_CLASS: Record<string, string> = {
   low: "border-price-up bg-price-up text-bg",
 };
 
+const DAY_MS = 86_400_000;
+
+/** Hourly bars up to ~5 weeks, 4-hour bars up to ~4 months, daily beyond. */
+function bucketForWindow(window: HistoryWindow): ChartBucket {
+  const days = (new Date(window.to).getTime() - new Date(window.from).getTime()) / DAY_MS;
+  if (days <= 35) return "1h";
+  if (days <= 120) return "4h";
+  return "1d";
+}
+
+const BUCKET_LABEL: Record<ChartBucket, string> = {
+  "1h": "Hourly bars",
+  "4h": "4-hour bars",
+  "1d": "Daily bars",
+};
+
+/** yyyy-mm-dd for <input type="date">, in UTC. */
+function toDateInput(iso: string): string {
+  return iso.slice(0, 10);
+}
+
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
 }
@@ -57,6 +86,86 @@ export function KlinePriceChart({
 }: KlinePriceChartProps) {
   const [fundamentals, setFundamentals] = useState<MarketTimeseriesPoint[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
+  const [preset, setPreset] = useState<HistoryPreset | null>("1W");
+  const [window, setWindow] = useState<HistoryWindow>(() => windowForPreset("1W"));
+  const [draftFrom, setDraftFrom] = useState(() => toDateInput(windowForPreset("1W").from));
+  const [draftTo, setDraftTo] = useState(() => toDateInput(windowForPreset("1W").to));
+
+  const { history: loaded, isLoading, error } = useMarketHistory(marketId, window);
+  const bucket = bucketForWindow(window);
+  // Until the first range loads, paint from the page's recent prices.
+  const chartHistory: ChartHistoryPoint[] = useMemo(
+    () => (loaded ? loaded.map((p) => ({ timestamp: p.timestamp, value: p.price_value })) : history),
+    [loaded, history],
+  );
+
+  const choosePreset = (next: HistoryPreset) => {
+    const nextWindow = windowForPreset(next);
+    setPreset(next);
+    setWindow(nextWindow);
+    setDraftFrom(toDateInput(nextWindow.from));
+    setDraftTo(toDateInput(nextWindow.to));
+  };
+
+  const applyCustomRange = (from: string, to: string) => {
+    if (!from || !to || from > to) return;
+    setPreset(null);
+    setWindow({
+      from: new Date(`${from}T00:00:00Z`).toISOString(),
+      to: new Date(`${to}T23:59:59Z`).toISOString(),
+    });
+  };
+
+  const today = toDateInput(new Date().toISOString());
+  const dateInput =
+    "h-7 rounded border border-seam bg-bg px-1.5 font-mono text-[12px] text-ink outline-none focus:border-seam-hi";
+  const rangeControls = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex h-7 divide-x divide-seam rounded border border-seam" role="group" aria-label="Date range">
+        {HISTORY_PRESETS.map((item) => (
+          <button
+            key={item}
+            type="button"
+            onClick={() => choosePreset(item)}
+            aria-pressed={preset === item}
+            className={`px-2 font-mono text-[12px] ${preset === item ? "bg-ink text-bg" : "text-ink/60 hover:text-ink"}`}
+          >
+            {item}
+          </button>
+        ))}
+      </div>
+      <label className="flex items-center gap-1 text-[12px] text-ink/55">
+        From
+        <input
+          type="date"
+          value={draftFrom}
+          max={draftTo || today}
+          onChange={(event) => {
+            setDraftFrom(event.target.value);
+            applyCustomRange(event.target.value, draftTo);
+          }}
+          className={dateInput}
+        />
+      </label>
+      <label className="flex items-center gap-1 text-[12px] text-ink/55">
+        To
+        <input
+          type="date"
+          value={draftTo}
+          min={draftFrom}
+          max={today}
+          onChange={(event) => {
+            setDraftTo(event.target.value);
+            applyCustomRange(draftFrom, event.target.value);
+          }}
+          className={dateInput}
+        />
+      </label>
+      <span className="text-[12px] text-ink/45">
+        {isLoading ? "Loading…" : error ? <span className="text-price-dn">{error}</span> : BUCKET_LABEL[bucket]}
+      </span>
+    </div>
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -73,14 +182,14 @@ export function KlinePriceChart({
   }, [marketId]);
 
   const timeBounds = useMemo(() => {
-    const timestamps = [...history.map((p) => p.timestamp), ...forecast.map((p) => p.timestamp)]
+    const timestamps = [...chartHistory.map((p) => p.timestamp), ...forecast.map((p) => p.timestamp)]
       .map((timestamp) => new Date(timestamp).getTime())
       .filter(Number.isFinite);
     return {
       min: Math.min(...timestamps),
       max: Math.max(...timestamps),
     };
-  }, [history, forecast]);
+  }, [chartHistory, forecast]);
 
   const eventMarkers = useMemo(() => {
     const span = Math.max(1, timeBounds.max - timeBounds.min);
@@ -97,12 +206,14 @@ export function KlinePriceChart({
   return (
     <div className="space-y-2">
       <PriceChart
-        history={history}
+        history={chartHistory}
         forecast={forecast}
         livePriceTick={livePriceTick}
         timezoneLabel={timezoneLabel}
         onCrosshair={onCrosshair}
         riskOverlay={riskOverlay}
+        bucket={bucket}
+        toolbarStart={rangeControls}
       />
 
       <div className="rounded-xl border border-seam p-3">
