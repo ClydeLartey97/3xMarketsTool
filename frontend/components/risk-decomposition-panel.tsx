@@ -102,9 +102,8 @@ export function RiskDecompositionPanel({ data, loading = false }: RiskDecomposit
                 <tbody>
                   {items.map((item) => (
                     <tr key={item.key} className="text-ink/70">
-                      <td className="w-[55%] truncate pr-2 align-top" title={item.description}>
+                      <td className="w-[55%] cursor-help truncate pr-2 align-top" title={item.description}>
                         <span className="text-ink">{item.label}</span>
-                        <div className="text-[9.5px] text-ink/45">{item.description}</div>
                       </td>
                       <td className="w-[28%] truncate text-right font-mono text-ink">
                         {formatValue(item.value, item.unit)}
