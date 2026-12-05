@@ -1,4 +1,3 @@
-import { BackendOfflineState } from "@/components/backend-offline-state";
 import { MarketCardLive } from "@/components/market-card-live";
 import {
   getMarkets,
@@ -25,70 +24,70 @@ const OVERVIEW_CACHE = { revalidate: 300 } as const;
  * `preloaded` prop. If the overview endpoint fails (e.g. older backend),
  * the cards fall back to their legacy per-card /prices + /forecast
  * fetches so the page still works.
+ *
+ * No try/catch on purpose: if the backend is asleep the render throws, and
+ * ISR keeps serving the last good copy instead of caching an error page.
+ * With nothing cached yet, app/error.tsx shows the "starting up" screen.
  */
 export default async function HomePage() {
-  try {
-    const [markets, overview] = await Promise.all([
-      getMarkets(OVERVIEW_CACHE),
-      getMarketsOverview(OVERVIEW_CACHE).catch(() => [] as MarketOverviewItem[]),
-    ]);
-    const overviewByCode = new Map(overview.map((entry) => [entry.market.code, entry]));
+  const [markets, overview] = await Promise.all([
+    getMarkets(OVERVIEW_CACHE),
+    getMarketsOverview(OVERVIEW_CACHE).catch(() => [] as MarketOverviewItem[]),
+  ]);
+  const overviewByCode = new Map(overview.map((entry) => [entry.market.code, entry]));
 
-    const th = "px-3 py-2 text-right font-medium";
-    return (
-      <main>
-        <div className="mb-4 flex items-baseline justify-between gap-4">
-          <h1 className="text-lg font-semibold">Markets</h1>
-          <p className="text-[12px] text-ink/50">
-            Prices per MWh · refreshed every 3 hours
-          </p>
-        </div>
+  const th = "px-3 py-2 text-right font-medium";
+  return (
+    <main>
+      <div className="mb-4 flex items-baseline justify-between gap-4">
+        <h1 className="text-lg font-semibold">Markets</h1>
+        <p className="text-[12px] text-ink/50">
+          Prices per MWh · refreshed every 3 hours
+        </p>
+      </div>
 
-        <div className="overflow-x-auto border border-seam">
-          <table className="w-full border-collapse text-[13px]">
-            <thead>
-              <tr className="border-b border-seam bg-surface text-[12px] text-ink/55">
-                <th className="px-3 py-2 text-left font-medium">Market</th>
-                <th className="hidden px-3 py-2 text-left font-medium lg:table-cell">Region</th>
-                <th className="hidden px-3 py-2 text-left font-medium sm:table-cell">Ccy</th>
-                <th className={th}>Spot</th>
-                <th className={th}>Chg 1h</th>
-                <th className={`${th} hidden sm:table-cell`}>Next hour</th>
-                <th className={`${th} hidden md:table-cell`}>24h avg</th>
-                <th className={`${th} hidden sm:table-cell`}>Spike prob.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {markets.map((market) => (
-                <MarketCardLive
-                  key={market.code}
-                  market={market}
-                  preloaded={overviewByCode.get(market.code) ?? null}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <div className="overflow-x-auto border border-seam">
+        <table className="w-full border-collapse text-[13px]">
+          <thead>
+            <tr className="border-b border-seam bg-surface text-[12px] text-ink/55">
+              <th className="px-3 py-2 text-left font-medium">Market</th>
+              <th className="hidden px-3 py-2 text-left font-medium lg:table-cell">Region</th>
+              <th className="hidden px-3 py-2 text-left font-medium sm:table-cell">Ccy</th>
+              <th className={th}>Spot</th>
+              <th className={th}>Chg 1h</th>
+              <th className={`${th} hidden sm:table-cell`}>Next hour</th>
+              <th className={`${th} hidden md:table-cell`}>24h avg</th>
+              <th className={`${th} hidden sm:table-cell`}>Spike prob.</th>
+            </tr>
+          </thead>
+          <tbody>
+            {markets.map((market) => (
+              <MarketCardLive
+                key={market.code}
+                market={market}
+                preloaded={overviewByCode.get(market.code) ?? null}
+              />
+            ))}
+          </tbody>
+        </table>
+      </div>
 
-        <div className="mt-6 flex flex-wrap justify-between gap-x-6 gap-y-1 text-[12px] text-ink/45">
-          <span>
-            Sources: ELEXON BMRS (GB), EIA demand, Open-Meteo weather, CME NG=F gas. Other markets
-            are modelled from fundamentals.
-          </span>
-          <span>
-            <a
-              href="https://www.linkedin.com/in/clydelartey/"
-              target="_blank"
-              rel="noreferrer"
-              className="hover:text-ink"
-            >
-              Clyde Lartey
-            </a>
-          </span>
-        </div>
-      </main>
-    );
-  } catch {
-    return <BackendOfflineState title="Couldn't load markets." />;
-  }
+      <div className="mt-6 flex flex-wrap justify-between gap-x-6 gap-y-1 text-[12px] text-ink/45">
+        <span>
+          Sources: ELEXON BMRS (GB), EIA demand, Open-Meteo weather, CME NG=F gas. Other markets
+          are modelled from fundamentals.
+        </span>
+        <span>
+          <a
+            href="https://www.linkedin.com/in/clydelartey/"
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-ink"
+          >
+            Clyde Lartey
+          </a>
+        </span>
+      </div>
+    </main>
+  );
 }

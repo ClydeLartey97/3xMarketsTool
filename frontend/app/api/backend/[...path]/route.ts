@@ -2,6 +2,10 @@ import { NextRequest } from "next/server";
 
 const BACKEND_API_BASE_URL = process.env.API_INTERNAL_BASE_URL ?? "http://localhost:8000/api";
 
+// Answer before Netlify's own function timeout (~30s) so a sleeping Render
+// backend produces a clear 503 the page can handle, not an opaque 502.
+const BACKEND_TIMEOUT_MS = 20_000;
+
 let cachedToken: string | null = null;
 let cachedTokenExpiresAt = 0;
 let pendingToken: Promise<string | null> | null = null;
@@ -47,6 +51,7 @@ async function getAccessToken(): Promise<string | null> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
         cache: "no-store",
+        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
       });
       if (!response.ok) {
         return null;
@@ -88,7 +93,23 @@ function isCdnCacheable(request: NextRequest, path: string[], status: number): b
   );
 }
 
+function backendStarting(): Response {
+  return Response.json(
+    { detail: "The data service is starting up. Try again in a minute." },
+    { status: 503, headers: { "cache-control": "no-store", "retry-after": "15" } },
+  );
+}
+
 async function proxy(request: NextRequest, context: RouteContext): Promise<Response> {
+  try {
+    return await proxyToBackend(request, context);
+  } catch {
+    // Timeout or connection failure: almost always Render waking from sleep.
+    return backendStarting();
+  }
+}
+
+async function proxyToBackend(request: NextRequest, context: RouteContext): Promise<Response> {
   const { path = [] } = await context.params;
   const targetUrl = new URL(`${BACKEND_API_BASE_URL}/${path.join("/")}`);
   targetUrl.search = request.nextUrl.search;
@@ -112,6 +133,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
     headers,
     body,
     cache: "no-store",
+    signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
   });
 
   if (response.status === 401) {
@@ -125,6 +147,7 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
         headers,
         body,
         cache: "no-store",
+        signal: AbortSignal.timeout(BACKEND_TIMEOUT_MS),
       });
     }
   }

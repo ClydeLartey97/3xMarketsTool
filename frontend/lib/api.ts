@@ -49,6 +49,15 @@ function serverAutoLoginEnabled(): boolean {
   );
 }
 
+// Server-side calls to the backend give up after this long. Render's free
+// tier sleeps when idle and takes ~a minute to wake; without a limit the
+// page render hangs until Netlify kills it with a bare 502.
+const SERVER_FETCH_TIMEOUT_MS = 12_000;
+
+function serverTimeoutSignal(): AbortSignal | undefined {
+  return typeof window === "undefined" ? AbortSignal.timeout(SERVER_FETCH_TIMEOUT_MS) : undefined;
+}
+
 async function getServerAccessToken(): Promise<string | null> {
   if (typeof window !== "undefined") {
     return null;
@@ -80,6 +89,7 @@ async function getServerAccessToken(): Promise<string | null> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
         cache: "no-store",
+        signal: serverTimeoutSignal(),
       });
       if (!response.ok) {
         return null;
@@ -130,6 +140,7 @@ async function apiFetch(
     ...init,
     headers,
     ...cacheInit,
+    signal: init.signal ?? serverTimeoutSignal(),
   });
 }
 
