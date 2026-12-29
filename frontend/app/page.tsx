@@ -1,35 +1,37 @@
 import { MarketsTable } from "@/components/markets-table";
-import { getMarkets, getMarketsOverview, type MarketOverviewItem } from "@/lib/api";
+import { getMarketsOverview, type MarketOverviewItem } from "@/lib/api";
 
 // ISR: the page is served from the CDN and re-rendered at most every
-// 5 minutes. Source data only refreshes every ~3 hours in production, so visitors get the
-// same content either way — but each visit no longer invokes a server
-// function or wakes the free-tier backend/database. (Avoid `force-dynamic`:
-// it triggers a Next 16 Turbopack bug in `staticPathsWorker.loadStaticPaths`
-// that crashes hydration.)
+// 5 minutes, so it opens instantly even when the free-tier backend is asleep.
+// This only holds while nothing in the render uses `cache: "no-store"`; the
+// build output must list `/` as static (○), not dynamic (ƒ). (Avoid
+// `force-dynamic`: it triggers a Next 16 Turbopack bug in
+// `staticPathsWorker.loadStaticPaths` that crashes hydration.)
 export const revalidate = 300;
-
-const OVERVIEW_CACHE = { revalidate: 300 } as const;
 
 export const metadata = { title: { absolute: "Markets · 3xMarkets" } };
 
-/**
- * One `/markets/overview` payload fills the whole table. If only that call
- * fails, the table retries it from the browser.
- *
- * No try/catch on purpose: if the backend is asleep the render throws, and
- * ISR keeps serving the last good copy instead of caching an error page.
- * With nothing cached yet, app/error.tsx shows the "starting up" screen.
- */
+type Snapshot = { overview: MarketOverviewItem[]; renderedAt: number };
+
+async function loadSnapshot(): Promise<Snapshot> {
+  try {
+    const overview = await getMarketsOverview({ revalidate });
+    return { overview, renderedAt: Date.now() };
+  } catch (error) {
+    // At runtime, throw: ISR then keeps serving the last good copy. During the
+    // build there is no earlier copy and a throw would fail the deploy, so
+    // build an empty table and let the browser fill it.
+    if (process.env.NEXT_PHASE === "phase-production-build") return { overview: [], renderedAt: 0 };
+    throw error;
+  }
+}
+
 export default async function HomePage() {
-  const [markets, overview] = await Promise.all([
-    getMarkets(OVERVIEW_CACHE),
-    getMarketsOverview(OVERVIEW_CACHE).catch(() => [] as MarketOverviewItem[]),
-  ]);
+  const { overview, renderedAt } = await loadSnapshot();
 
   return (
     <main>
-      <MarketsTable markets={markets} overview={overview} />
+      <MarketsTable overview={overview} renderedAt={renderedAt} />
 
       <div className="mt-6 flex flex-wrap justify-between gap-x-6 gap-y-1 text-[12px] text-ink/60">
         <span>

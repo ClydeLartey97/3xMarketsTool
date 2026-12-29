@@ -88,7 +88,9 @@ async function getServerAccessToken(): Promise<string | null> {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
-        cache: "no-store",
+        // No `cache: "no-store"` here: it would make every page that logs in
+        // render on each visit, so the home page could never be cached. Next
+        // doesn't cache a POST at runtime anyway.
         signal: serverTimeoutSignal(),
       });
       if (!response.ok) {

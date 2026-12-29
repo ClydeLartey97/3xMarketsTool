@@ -21,6 +21,7 @@ electricity markets. FastAPI backend (`backend/`) + Next.js 16 frontend
 
 - `/api/health` is Render's health check and is polled every few seconds. **It must not query the database** — that keeps a serverless Postgres awake permanently and burns the free quota. Use `/api/health/db` for an on-demand DB check.
 - Keep `DATA_REFRESH_INTERVAL_MINUTES` high (180 in production). Each refresh wakes the database.
+- The home page is static with a 5-minute refresh, so it opens while Render sleeps. One `cache: "no-store"` fetch anywhere in its render (the login included) makes it dynamic again: after touching `app/page.tsx` or `lib/api.ts`, check that `npm run build` lists `/` as `○`, not `ƒ`.
 - Supabase: use the Session pooler URL. Direct connections are IPv6-only and fail from Render.
 - Schema changes need an Alembic migration in `backend/alembic/versions/`. Locally, `app/db/compat.py` patches missing SQLite columns, which hides missing migrations until production.
 
@@ -44,7 +45,7 @@ electricity markets. FastAPI backend (`backend/`) + Next.js 16 frontend
 - **The repo currently sits in `~/Documents`, which iCloud syncs.** iCloud creates conflict copies like `node_modules 2` and can break `node_modules` and the venv. If installs act strangely, move the project outside iCloud (e.g. `~/Code`). `.trash_*` folders in the repo root are moved-aside broken copies and can be deleted.
 - Checks: `cd frontend && npx tsc --noEmit && npm run lint:nocache`; backend `PYTHONPATH=. .venv/bin/python -m pytest -q`. Known failures on `main`, unrelated to recent work: `tests/test_rate_limit.py::test_rate_limits_are_per_user_and_route_specific`, and two tests expecting `sigma_price` in the forecast snapshot (`test_forecast_distribution.py::test_sigma_price_is_persisted_in_snapshot`, `test_risk_engine.py::test_band_to_sigma_round_trip_via_snapshot`).
 - Run pytest in one process: the tests share `backend/test_threex.db`, so two runs at once fail with database errors.
-- `npm run build` prerenders `/`, so it needs the backend up plus `SERVER_AUTO_LOGIN=true` and `DEMO_USER_PASSWORD`.
+- `npm run build` prerenders `/`. With the backend down it still builds, but without prices (the browser fetches them). For a full build, have the backend up plus `SERVER_AUTO_LOGIN=true` and `DEMO_USER_PASSWORD`.
 - Don't commit `frontend/next-env.d.ts` changes that point at `.next/dev/types` — the dev server rewrites it.
 
 ## UI conventions (owner's preference — keep to these)

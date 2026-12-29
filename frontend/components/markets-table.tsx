@@ -16,7 +16,7 @@ import type { Market } from "@/types/domain";
 type SortKey = "name" | "region" | "spot" | "change" | "average" | "next" | "spike" | "updated";
 type Row = {
   market: Market;
-  entry: MarketOverviewItem | undefined;
+  entry: MarketOverviewItem;
 };
 
 const HOUR_MS = 3_600_000;
@@ -28,17 +28,17 @@ function sortValue({ market, entry }: Row, key: SortKey): string | number | null
     case "region":
       return market.region;
     case "spot":
-      return entry?.spot ?? null;
+      return entry.spot ?? null;
     case "change":
-      return entry?.change ?? null;
+      return entry.change ?? null;
     case "average":
-      return entry?.avg_price_24h ?? null;
+      return entry.avg_price_24h ?? null;
     case "next":
-      return entry?.next_forecast?.point_estimate ?? null;
+      return entry.next_forecast?.point_estimate ?? null;
     case "spike":
-      return entry?.spike_probability ?? null;
+      return entry.spike_probability ?? null;
     case "updated":
-      return entry?.last_price_at ? parseUtc(entry.last_price_at).getTime() : null;
+      return entry.last_price_at ? parseUtc(entry.last_price_at).getTime() : null;
   }
 }
 
@@ -64,44 +64,67 @@ const COLUMNS: Array<{ key: SortKey | "trend"; label: string; className: string;
   { key: "updated", label: "Last price", className: "hidden text-right xl:table-cell" },
 ];
 
-export function MarketsTable({ markets, overview }: { markets: Market[]; overview: MarketOverviewItem[] }) {
+// The page is cached, so after a quiet spell the copy a visitor gets can be
+// hours old. Older than this, the browser fetches the current prices itself.
+const FRESH_FOR_MS = 10 * 60_000;
+const RETRY_MS = 8_000;
+const GIVE_UP_MS = 3 * 60_000;
+
+type Props = {
+  overview: MarketOverviewItem[];
+  /** When the server built this copy, in epoch ms. 0 if it has no prices. */
+  renderedAt: number;
+};
+
+export function MarketsTable({ overview, renderedAt }: Props) {
   const router = useRouter();
   const [entries, setEntries] = useState(overview);
-  const [failed, setFailed] = useState(false);
+  const [refresh, setRefresh] = useState<"idle" | "running" | "failed">("idle");
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "name", descending: false });
 
-  // The server copy is empty when the overview call failed during the render.
   useEffect(() => {
-    if (overview.length > 0) {
-      setEntries(overview);
+    if (overview.length > 0) setEntries(overview);
+    if (overview.length > 0 && Date.now() - renderedAt < FRESH_FOR_MS) {
+      setRefresh("idle");
       return;
     }
+    // Keep trying while Render's free backend wakes, which takes about a minute.
     let cancelled = false;
-    getMarketsOverview()
-      .then((items) => {
-        if (!cancelled) setEntries(items);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const started = Date.now();
+    const load = async () => {
+      try {
+        const items = await getMarketsOverview();
+        if (cancelled) return;
+        setEntries(items);
+        setRefresh("idle");
+      } catch {
+        if (cancelled) return;
+        if (Date.now() - started > GIVE_UP_MS) setRefresh("failed");
+        else timer = setTimeout(load, RETRY_MS);
+      }
+    };
+    setRefresh("running");
+    void load();
     return () => {
       cancelled = true;
+      if (timer) clearTimeout(timer);
     };
-  }, [overview]);
+  }, [overview, renderedAt]);
 
-  const rows = useMemo(() => {
-    const byCode = new Map(entries.map((entry) => [entry.market.code, entry]));
-    return markets
-      .map((market) => ({ market, entry: byCode.get(market.code) }))
-      .sort((a, b) => compareRows(a, b, sort.key, sort.descending));
-  }, [markets, entries, sort]);
+  const rows = useMemo(
+    () =>
+      entries
+        .map((entry) => ({ market: entry.market, entry }))
+        .sort((a, b) => compareRows(a, b, sort.key, sort.descending)),
+    [entries, sort],
+  );
 
   const newest = entries.reduce<string | null>((latest, entry) => {
     if (!entry.last_price_at) return latest;
     return !latest || parseUtc(entry.last_price_at) > parseUtc(latest) ? entry.last_price_at : latest;
   }, null);
 
-  const loading = entries.length === 0 && !failed;
   const toggleSort = (key: SortKey) =>
     setSort((current) =>
       current.key === key
@@ -110,7 +133,7 @@ export function MarketsTable({ markets, overview }: { markets: Market[]; overvie
     );
 
   const cell = "px-3 py-2.5 tabular-nums";
-  const placeholder = loading ? <span className="skeleton inline-block h-3.5 w-12 align-middle" /> : "—";
+  const placeholder = "—";
 
   return (
     <>
@@ -118,12 +141,15 @@ export function MarketsTable({ markets, overview }: { markets: Market[]; overvie
         <h1 className="text-lg font-semibold">Markets</h1>
         <p className="text-[12px] text-ink/60">
           Prices per MWh.{newest ? ` Last price ${formatUtc(newest)}.` : ""} Updates every 3 hours.
+          {refresh === "running" && entries.length > 0 ? " Checking for newer prices…" : ""}
         </p>
       </div>
 
-      {failed ? (
+      {refresh === "failed" ? (
         <p role="alert" className="mb-3 text-[13px] text-price-dn">
-          Couldn&apos;t load prices. Reload the page to try again.
+          {entries.length > 0
+            ? "Couldn't load newer prices. These are the last ones received."
+            : "Couldn't load prices. Reload the page to try again."}
         </p>
       ) : null}
 
@@ -169,11 +195,18 @@ export function MarketsTable({ markets, overview }: { markets: Market[]; overvie
             </tr>
           </thead>
           <tbody>
+            {rows.length === 0 && refresh !== "failed" ? (
+              <tr>
+                <td colSpan={COLUMNS.length} className="px-3 py-6 text-ink/65">
+                  Loading prices. This can take about a minute if the data service has been idle.
+                </td>
+              </tr>
+            ) : null}
             {rows.map(({ market, entry }) => {
               const href = `/markets/${market.code}` as Route;
-              const spike = entry?.spike_probability;
+              const spike = entry.spike_probability;
               const behind =
-                newest && entry?.last_price_at
+                newest && entry.last_price_at
                   ? parseUtc(newest).getTime() - parseUtc(entry.last_price_at).getTime() > 3 * HOUR_MS
                   : false;
               return (
@@ -196,7 +229,7 @@ export function MarketsTable({ markets, overview }: { markets: Market[]; overvie
                   </td>
                   <td className="hidden px-3 py-2.5 text-ink/65 lg:table-cell">{market.region}</td>
                   <td className={`${cell} whitespace-nowrap text-right`}>
-                    {typeof entry?.spot === "number" ? (
+                    {typeof entry.spot === "number" ? (
                       <>
                         {entry.spot.toFixed(2)}
                         {entry.currency ? (
@@ -207,17 +240,17 @@ export function MarketsTable({ markets, overview }: { markets: Market[]; overvie
                       placeholder
                     )}
                   </td>
-                  <td className={`${cell} text-right ${toneClass(entry?.change ?? 0)}`}>
-                    {typeof entry?.change === "number" ? formatSigned(entry.change) : placeholder}
+                  <td className={`${cell} text-right ${toneClass(entry.change ?? 0)}`}>
+                    {typeof entry.change === "number" ? formatSigned(entry.change) : placeholder}
                   </td>
                   <td className="hidden px-3 py-1 text-right sm:table-cell">
-                    <Sparkline values={entry?.recent_prices ?? []} />
+                    <Sparkline values={entry.recent_prices ?? []} />
                   </td>
                   <td className={`${cell} hidden text-right text-ink/80 md:table-cell`}>
-                    {typeof entry?.avg_price_24h === "number" ? entry.avg_price_24h.toFixed(2) : placeholder}
+                    {typeof entry.avg_price_24h === "number" ? entry.avg_price_24h.toFixed(2) : placeholder}
                   </td>
                   <td className={`${cell} hidden text-right text-ink/80 sm:table-cell`}>
-                    {entry?.next_forecast ? entry.next_forecast.point_estimate.toFixed(2) : placeholder}
+                    {entry.next_forecast ? entry.next_forecast.point_estimate.toFixed(2) : placeholder}
                   </td>
                   <td
                     className={`${cell} hidden text-right md:table-cell ${
@@ -232,7 +265,7 @@ export function MarketsTable({ markets, overview }: { markets: Market[]; overvie
                       behind ? "text-price-warn" : "text-ink/65"
                     }`}
                   >
-                    {entry?.last_price_at ? formatUtc(entry.last_price_at) : placeholder}
+                    {entry.last_price_at ? formatUtc(entry.last_price_at) : placeholder}
                   </td>
                 </tr>
               );

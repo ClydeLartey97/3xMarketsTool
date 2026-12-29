@@ -159,6 +159,7 @@ Netlify and Render will redeploy automatically from `main`.
 ## Notes
 
 - Render Free web services sleep after 15 minutes without traffic. The first request after sleep can take about a minute.
+- The Netlify build waits up to 2.5 minutes for Render to wake (`frontend/scripts/wake-backend.mjs`), because the home page is rendered during the build. It carries on either way.
 - If the live site shows "Couldn't load markets", check `https://3xmarketstool.netlify.app/api/backend/health/db` first, then the latest deploy log in Render. A failed deploy almost always means the database is unreachable.
 - Changing `DEMO_USER_PASSWORD` is safe: the backend re-hashes the demo user's password on the next start. Keep Render and Netlify values identical.
 - The backend container uses Render's `PORT` environment variable when present.
