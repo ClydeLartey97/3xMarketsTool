@@ -24,7 +24,7 @@ const newsreader = Newsreader({
 });
 
 export const metadata = {
-  title: "3x",
+  title: { default: "3xMarkets", template: "%s · 3xMarkets" },
   description: "Wholesale power prices, forecasts and position risk.",
   icons: {
     icon: "/icon.svg",

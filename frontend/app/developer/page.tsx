@@ -25,6 +25,8 @@ const SOURCES: Array<[string, string]> = [
   ["RSS", "Six energy news feeds"],
 ];
 
+export const metadata = { title: "API" };
+
 export default function DeveloperPage() {
   return (
     <main className="space-y-6">
@@ -38,9 +40,10 @@ export default function DeveloperPage() {
         }
       />
 
-      <table className="w-full border border-seam text-[13px]">
+      <div className="overflow-x-auto border border-seam">
+      <table className="w-full text-[13px]">
         <thead>
-          <tr className="border-b border-seam bg-surface text-left text-[12px] text-ink/55">
+          <tr className="border-b border-seam bg-surface text-left text-[12px] text-ink/65">
             <th className="w-20 px-3 py-2 font-medium">Method</th>
             <th className="px-3 py-2 font-medium">Path</th>
             <th className="px-3 py-2 font-medium">Description</th>
@@ -56,6 +59,7 @@ export default function DeveloperPage() {
           ))}
         </tbody>
       </table>
+      </div>
 
       <div className="grid gap-6 md:grid-cols-2">
         <section>

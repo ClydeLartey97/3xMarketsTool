@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -37,6 +38,11 @@ class MarketOverviewEntry:
     next_forecast: Forecast | None
     spike_probability: float | None
     data_status: str
+    # From the latest price row, so the grid labels spot in the currency it
+    # is actually quoted in (forecast rows can carry a different default).
+    currency: str | None = None
+    last_price_at: datetime | None = None
+    recent_prices: list[float] = field(default_factory=list)
 
 
 def _latest_prices(db: Session, market_id: int, limit: int = 25) -> list[PricePoint]:
@@ -87,6 +93,9 @@ def build_markets_overview(db: Session) -> list[MarketOverviewEntry]:
                 next_forecast=forecast,
                 spike_probability=float(forecast.spike_probability) if forecast else None,
                 data_status=str((market.metadata_json or {}).get("data_status", "ready")),
+                currency=latest.currency if latest else None,
+                last_price_at=latest.timestamp if latest else None,
+                recent_prices=[round(float(p.price_value), 2) for p in last_day],
             )
         )
     return out
@@ -124,4 +133,7 @@ def market_overview_to_dict(entry: MarketOverviewEntry) -> dict[str, Any]:
         "spike_probability": entry.spike_probability,
         "next_forecast": forecast_payload,
         "data_status": entry.data_status,
+        "currency": entry.currency,
+        "last_price_at": entry.last_price_at,
+        "recent_prices": entry.recent_prices,
     }

@@ -73,6 +73,14 @@ body {
 
 a { color: inherit; text-decoration: none; }
 
+/* Keyboard focus. Mouse clicks don't trigger it. */
+:focus-visible {
+  outline: 2px solid rgb(var(--accent));
+  outline-offset: 2px;
+}
+
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+
 @layer components {
   /* Small field / column label. */
   .eyebrow {

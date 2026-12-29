@@ -537,6 +537,9 @@ class MarketOverviewItem(BaseModel):
     spike_probability: Optional[float] = None
     next_forecast: Optional[MarketOverviewForecast] = None
     data_status: str = "ready"
+    currency: Optional[str] = None
+    last_price_at: Optional[datetime] = None
+    recent_prices: list[float] = Field(default_factory=list)
 
 
 class DashboardSummaryResponse(BaseModel):

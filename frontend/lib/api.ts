@@ -174,6 +174,11 @@ export type MarketOverviewItem = {
   spike_probability: number | null;
   next_forecast: MarketOverviewForecast | null;
   data_status: string;
+  /** Currency of the latest price row. Absent on older backends. */
+  currency?: string | null;
+  last_price_at?: string | null;
+  /** Up to 24 most recent hourly prices, oldest first. */
+  recent_prices?: number[];
 };
 
 export function getMarketsOverview(cachePolicy: CachePolicy = {}): Promise<MarketOverviewItem[]> {

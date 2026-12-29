@@ -1,97 +1,91 @@
 "use client";
-/**
- * Scenario table: Risk / Likely / Upside and loss probability under each
- * named stress scenario returned by `/risk-assessment`.
- */
-import type { RiskAssessment, ScenarioOutcome } from "@/types/domain";
+/** The current position under each stress scenario, next to the base case. */
+import { PanelMessage } from "@/components/panel-message";
+import type { RiskAssessment } from "@/lib/api";
+import { formatGbp, formatPercent, toneClass } from "@/lib/format";
+import { RISK_SCENARIOS, scenarioLabel } from "@/lib/risk-scenarios";
 
-const FALLBACK_SCENARIOS = [
-  { name: "wind_drop_30pct", risk: 1.16, likely: 0.18, upside: 1.12, loss: 0.05 },
-  { name: "outage_2gw", risk: 1.28, likely: 0.32, upside: 1.22, loss: 0.08 },
-  { name: "heatwave_+5C", risk: 1.20, likely: 0.24, upside: 1.16, loss: 0.06 },
-  { name: "gas_spike_+50pct", risk: 1.18, likely: 0.28, upside: 1.18, loss: 0.06 },
-];
-
-function formatGbp(value: number, signed = false) {
-  const sign = value < 0 ? "-" : signed && value > 0 ? "+" : "";
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000) return `${sign}£${(abs / 1_000_000).toFixed(2)}m`;
-  if (abs >= 10_000) return `${sign}£${(abs / 1000).toFixed(1)}k`;
-  if (abs >= 1000) return `${sign}£${(abs / 1000).toFixed(2)}k`;
-  return `${sign}£${abs.toFixed(0)}`;
-}
-
-function humaniseName(name: string) {
-  const text = name
-    .replace(/(\d+)pct/g, "$1%")
-    .replace(/(\d+)gw/gi, "$1 GW")
-    .replace(/([+-]?\d+)C\b/g, "$1°C")
-    .replace(/_/g, " ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function fallbackScenarios(data: RiskAssessment): ScenarioOutcome[] {
-  const directionalSign = data.direction === "short" ? -1 : 1;
-  return FALLBACK_SCENARIOS.map((scenario) => {
-    const likelyShift = directionalSign * data.position_gbp * scenario.likely * 0.01;
-    return {
-      name: scenario.name,
-      risk_gbp: Math.round(data.risk_gbp * scenario.risk * 100) / 100,
-      likely_gbp: Math.round((data.likely_gbp + likelyShift) * 100) / 100,
-      upside_gbp: Math.round(data.upside_gbp * scenario.upside * 100) / 100,
-      prob_loss: Math.max(0, Math.min(1, data.prob_loss + scenario.loss)),
-    };
-  });
+/** "Price +4% now, then +0.4% an hour. Volatility ×1.25." */
+function describeShock(name: string): string | null {
+  const shock = RISK_SCENARIOS.find((scenario) => scenario.name === name);
+  if (!shock) return null;
+  const now = (shock.spot_shock_pct * 100).toFixed(0);
+  const hourly = (shock.drift_shift * 100).toFixed(1);
+  return `Price +${now}% at once, then drifting +${hourly}% an hour. Volatility ×${shock.sigma_multiplier}.`;
 }
 
 export function ScenarioCards({
   data,
   loading,
+  onRetry,
 }: {
   data: RiskAssessment | null;
   loading: boolean;
+  onRetry: () => void;
 }) {
-  if (loading && !data) {
-    return <div className="h-32 border border-seam" />;
-  }
-
   if (!data) {
-    return (
-      <p className="border border-seam px-4 py-3 text-[13px] text-ink/55">
-        Scenarios appear once the assessment has run.
-      </p>
-    );
+    return <PanelMessage>{loading ? "Running scenarios…" : "Scenarios appear once the assessment has run."}</PanelMessage>;
+  }
+  if (data.scenarios.length === 0) {
+    return <PanelMessage onRetry={onRetry}>Scenario results aren&apos;t available right now.</PanelMessage>;
   }
 
-  const scenarios = data.scenarios.length > 0 ? data.scenarios : fallbackScenarios(data);
-  const num = "px-3 py-2 text-right font-mono tabular-nums";
+  const rows = [
+    {
+      name: "base",
+      label: "Base case",
+      detail: "The model's forecast with no shock.",
+      risk: data.risk_gbp,
+      likely: data.likely_gbp,
+      upside: data.upside_gbp,
+      loss: data.prob_loss,
+    },
+    ...data.scenarios.map((scenario) => ({
+      name: scenario.name,
+      label: scenarioLabel(scenario.name),
+      detail: describeShock(scenario.name),
+      risk: scenario.risk_gbp,
+      likely: scenario.likely_gbp,
+      upside: scenario.upside_gbp,
+      loss: scenario.prob_loss,
+    })),
+  ];
+  const num = "whitespace-nowrap px-3 py-2.5 text-right align-top tabular-nums";
+  const head = "whitespace-nowrap px-3 py-2 text-right font-medium";
 
   return (
-    <div className="overflow-x-auto border border-seam">
-      <table className="w-full border-collapse text-[13px]">
-        <thead>
-          <tr className="border-b border-seam bg-surface text-[12px] text-ink/55">
-            <th className="px-3 py-2 text-left font-medium">Scenario</th>
-            <th className="px-3 py-2 text-right font-medium">Risk</th>
-            <th className="px-3 py-2 text-right font-medium">Likely</th>
-            <th className="px-3 py-2 text-right font-medium">Upside</th>
-            <th className="px-3 py-2 text-right font-medium">P(loss)</th>
-          </tr>
-        </thead>
-        <tbody>
-          {scenarios.map((scenario) => (
-            <tr key={scenario.name} className="border-b border-seam last:border-b-0">
-              <td className="px-3 py-2 text-ink">{humaniseName(scenario.name)}</td>
-              <td className={`${num} text-price-dn`}>{formatGbp(scenario.risk_gbp)}</td>
-              <td className={`${num} ${scenario.likely_gbp >= 0 ? "text-price-up" : "text-price-dn"}`}>
-                {formatGbp(scenario.likely_gbp, true)}
-              </td>
-              <td className={`${num} text-price-up`}>{formatGbp(scenario.upside_gbp, true)}</td>
-              <td className={`${num} text-ink/70`}>{(scenario.prob_loss * 100).toFixed(0)}%</td>
+    <>
+      <p className="mb-3 max-w-2xl text-[13px] text-ink/65">
+        The same position if one of these happened now. All four push prices up, so they help a long
+        position and hurt a short one.
+      </p>
+      <div className="overflow-x-auto border border-seam">
+        <table className="w-full border-collapse text-[13px]">
+          <thead>
+            <tr className="border-b border-seam bg-surface text-[12px] text-ink/65">
+              <th scope="col" className="px-3 py-2 text-left font-medium">Scenario</th>
+              <th scope="col" className={head}>Risk</th>
+              <th scope="col" className={head}>Likely</th>
+              <th scope="col" className={head}>Upside</th>
+              <th scope="col" className={head}>Chance of loss</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.name} className={`border-b border-seam last:border-b-0 ${row.name === "base" ? "bg-surface/60" : ""}`}>
+                <th scope="row" className="min-w-[9rem] px-3 py-2.5 text-left font-normal text-ink">
+                  {row.label}
+                  {row.detail ? <span className="mt-0.5 hidden text-[12px] text-ink/60 sm:block">{row.detail}</span> : null}
+                </th>
+                <td className={`${num} text-price-dn`}>{formatGbp(row.risk)}</td>
+                <td className={`${num} ${toneClass(row.likely)}`}>{formatGbp(row.likely, true)}</td>
+                <td className={`${num} text-price-up`}>{formatGbp(row.upside, true)}</td>
+                <td className={`${num} text-ink/80`}>{formatPercent(row.loss)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }

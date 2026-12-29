@@ -259,6 +259,19 @@ def test_portfolio_risk_endpoint(client) -> None:
     assert len(body["contributions"]) == 2
 
 
+def test_portfolio_risk_is_repeatable(client) -> None:
+    payload = {
+        "horizon_hours": 6,
+        "n_paths": 500,
+        "positions": [{"market_code": "GB_POWER", "position_gbp": 8000, "direction": "long"}],
+    }
+    first = client.post("/api/portfolio-risk", json=payload).json()
+    second = client.post("/api/portfolio-risk", json=payload).json()
+
+    assert first["portfolio_risk_gbp"] == second["portfolio_risk_gbp"]
+    assert first["portfolio_likely_gbp"] == second["portfolio_likely_gbp"]
+
+
 def test_market_timeseries_endpoint_returns_aligned_fundamentals(client, db_session) -> None:
     from app.models import Market
 

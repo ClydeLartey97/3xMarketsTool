@@ -1009,6 +1009,7 @@ def post_portfolio_risk(payload: PortfolioRiskRequest, db: Session = Depends(get
             ],
             horizon_hours=payload.horizon_hours,
             n_paths=payload.n_paths,
+            random_seed=260512,  # same book, same answer on every load
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

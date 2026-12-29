@@ -368,7 +368,7 @@ def _build_decision_gate(
         add_check("Calibration", "warn", "none")
 
     if likely_gbp <= 0 or edge <= 0:
-        reasons.append("Expected P&L does not clear downside CVaR.")
+        reasons.append("The likely result is a loss.")
         add_check("Edge", "fail", f"{edge:.2f}")
     elif edge < 0.25:
         reasons.append("Positive edge exists, but the reward/risk ratio is thin.")
@@ -395,10 +395,10 @@ def _build_decision_gate(
         add_check("Tail stress", "pass", f"{tail_multiplier:.2f}x")
 
     if risk_fraction > 0.50:
-        reasons.append("Downside CVaR consumes more than half the selected notional.")
+        reasons.append("Risk is more than half the position size.")
         add_check("Capital at risk", "fail", f"{risk_fraction * 100:.1f}%")
     elif risk_fraction > 0.25:
-        reasons.append("Downside CVaR is large versus selected notional.")
+        reasons.append("Risk is more than a quarter of the position size.")
         add_check("Capital at risk", "warn", f"{risk_fraction * 100:.1f}%")
     else:
         add_check("Capital at risk", "pass", f"{risk_fraction * 100:.1f}%")

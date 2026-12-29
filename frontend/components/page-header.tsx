@@ -14,9 +14,9 @@ export function PageHeader({
     <header className="mb-4 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
       <div>
         <h1 className="text-lg font-semibold text-ink">{title}</h1>
-        {description ? <p className="mt-0.5 text-[13px] text-ink/60">{description}</p> : null}
+        {description ? <p className="mt-0.5 max-w-3xl text-[13px] text-ink/65">{description}</p> : null}
       </div>
-      {meta ? <p className="text-[12px] text-ink/50">{meta}</p> : null}
+      {meta ? <div className="text-[12px] text-ink/60">{meta}</div> : null}
     </header>
   );
 }

@@ -1,168 +1,88 @@
+"use client";
+/** Market events, filterable by severity when there is more than one kind. */
+import { useMemo, useState } from "react";
+
+import { capitalise, formatSigned, formatUtc, toneClass } from "@/lib/format";
 import { prettyEventType } from "@/lib/typography";
-import { EventItem } from "@/types/domain";
+import type { EventItem } from "@/types/domain";
 
-const SEVERITY_STYLES: Record<string, { badge: string; bar: string }> = {
-  high: { badge: "bg-price-dn/10 text-price-dn", bar: "bg-price-dn" },
-  medium: { badge: "bg-price-warn/10 text-price-warn", bar: "bg-price-warn" },
-  low: { badge: "bg-ink/5 text-ink/45", bar: "bg-ink/20" },
+const SEVERITIES = ["high", "medium", "low"] as const;
+const SEVERITY_TONE: Record<string, string> = {
+  high: "text-price-dn",
+  medium: "text-price-warn",
+  low: "text-ink/65",
 };
 
-const DIRECTION_STYLE: Record<string, string> = {
-  up: "text-price-up",
-  down: "text-price-dn",
-  bullish: "text-price-up",
-  bearish: "text-price-dn",
-  uncertain: "text-price-warn",
-  neutral: "text-ink/40",
-};
+export function EventFeed({ events, showFilter = false }: { events: EventItem[]; showFilter?: boolean }) {
+  const [severity, setSeverity] = useState<string>("all");
+  const counts = useMemo(() => {
+    const out: Record<string, number> = { all: events.length };
+    for (const event of events) out[event.severity] = (out[event.severity] ?? 0) + 1;
+    return out;
+  }, [events]);
+  const options = ["all", ...SEVERITIES.filter((level) => counts[level])];
+  const shown = severity === "all" ? events : events.filter((event) => event.severity === severity);
 
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(value));
+  return (
+    <div>
+      {showFilter && options.length > 2 ? (
+        <div role="group" aria-label="Severity" className="mb-3 inline-flex h-8 divide-x divide-seam overflow-hidden rounded border border-seam">
+          {options.map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={severity === option}
+              onClick={() => setSeverity(option)}
+              className={`px-3 text-[12px] ${severity === option ? "bg-ink text-bg" : "text-ink/70 hover:text-ink"}`}
+            >
+              {capitalise(option)} ({counts[option]})
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <ul className="divide-y divide-seam border-y border-seam">
+        {shown.map((event) => (
+          <EventRow key={event.id} event={event} />
+        ))}
+      </ul>
+    </div>
+  );
 }
 
-export function EventFeed({
-  events,
-  compact = false,
-  title = "Events",
-}: {
-  events: EventItem[];
-  compact?: boolean;
-  title?: string;
-}) {
+function EventRow({ event }: { event: EventItem }) {
+  const impact = event.estimated_price_impact_pct;
   return (
-    <section className="border border-seam px-4 pb-1 pt-4">
-      <div className="sticky-panel-header -mx-4 -mt-4 mb-1 bg-bg px-4 pb-2 pt-3">
-        <h2 className="text-[13px] font-semibold text-ink">{title}</h2>
-      </div>
-
+    <li className="grid gap-x-6 gap-y-1.5 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div>
-        {events.length === 0 ? (
-          <div className="py-3 text-center">
-            <p className="text-[13px] text-ink/50">No events</p>
-          </div>
-        ) : (
-          events.map((event) => {
-            const style = SEVERITY_STYLES[event.severity] ?? SEVERITY_STYLES.low;
-            const sourceUrl = event.source_url;
-            const cardClassName = [
-              "border-b border-seam py-3 last:border-b-0",
-              sourceUrl ? "group block hover:bg-surface" : "",
-            ]
-              .filter(Boolean)
-              .join(" ");
-            const content = (
-              <>
-                {/* Tag row */}
-                <div className="flex flex-wrap items-center gap-2 mb-2">
-                  <span className={`rounded px-2 py-0.5 eyebrow text-[9px] font-semibold ${style.badge}`}>
-                    {event.severity}
-                  </span>
-                  <span className="rounded bg-ink/5 px-2 py-0.5 text-[10px] text-ink/55">
-                    {prettyEventType(event.event_type)}
-                  </span>
-                  <span className="ml-auto text-[10px] text-ink/45">{formatTime(event.created_at)}</span>
-                </div>
-
-                {/* Title */}
-                <h3 className="mb-1.5 text-sm font-semibold leading-snug text-ink">{event.title}</h3>
-
-                {/* Description */}
-                <p className="text-xs leading-5 text-ink/56">
-                  {compact ? `${event.description.slice(0, 140)}…` : event.description}
-                </p>
-
-                {/* Stats row */}
-                <div className={`mt-3 grid gap-3 text-xs ${compact ? "grid-cols-2" : "grid-cols-2 sm:grid-cols-4"}`}>
-                  <div>
-                    <p className="mb-0.5 eyebrow text-[9px] text-ink/30">Region</p>
-                    <p className="text-ink/62">{event.affected_region}</p>
-                  </div>
-                  <div>
-                    <p className="mb-0.5 eyebrow text-[9px] text-ink/30">Impact</p>
-                    <p className={`font-mono font-semibold tabular-nums ${
-                      typeof event.estimated_price_impact_pct !== "number"
-                        ? "text-ink/40"
-                        : event.estimated_price_impact_pct > 0
-                          ? "text-price-up"
-                          : event.estimated_price_impact_pct < 0
-                            ? "text-price-dn"
-                            : "text-ink/40"
-                    }`}>
-                      {event.estimated_price_impact_pct != null
-                        ? `${event.estimated_price_impact_pct > 0 ? "+" : ""}${event.estimated_price_impact_pct}%`
-                        : "—"}
-                    </p>
-                  </div>
-                  {!compact && (
-                    <>
-                      <div>
-                        <p className="mb-0.5 eyebrow text-[9px] text-ink/30">Direction</p>
-                        <p className={`capitalize ${DIRECTION_STYLE[event.price_direction] ?? "text-ink/40"}`}>
-                          {event.price_direction}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="mb-0.5 eyebrow text-[9px] text-ink/30">Confidence</p>
-                        <div className="flex items-center gap-2">
-                          <div className="h-1 flex-1 rounded-full bg-seam">
-                            <div
-                              className={`h-full rounded-full ${style.bar}`}
-                              style={{ width: `${Math.round(event.confidence * 100)}%` }}
-                            />
-                          </div>
-                          <span className="font-mono text-[10px] text-ink/42">
-                            {Math.round(event.confidence * 100)}%
-                          </span>
-                        </div>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                {!compact && event.rationale && (
-                  <p className="mt-3 border-t border-seam pt-3 text-xs italic text-ink/38">
-                    {event.rationale}
-                  </p>
-                )}
-
-                {!compact && event.analogue_event_ids.length > 0 ? (
-                  <p className="mt-2 eyebrow text-[10px] text-ink/32">
-                    Analogues #{event.analogue_event_ids.slice(0, 5).join(" #")}
-                  </p>
-                ) : null}
-
-                {sourceUrl ? (
-                  <p className="mt-3 text-right eyebrow text-[10px] text-ink/32 transition-colors group-hover:text-ink/60">
-                    Open article →
-                  </p>
-                ) : null}
-              </>
-            );
-
-            return sourceUrl ? (
-              <a
-                key={event.id}
-                href={sourceUrl}
-                target="_blank"
-                rel="noreferrer"
-                className={cardClassName}
-              >
-                {content}
-              </a>
-            ) : (
-              <article key={event.id} className={cardClassName}>
-                {content}
-              </article>
-            );
-          })
-        )}
+        <h3 className="text-[14px] font-medium leading-snug">
+          {event.source_url ? (
+            <a href={event.source_url} target="_blank" rel="noreferrer" className="hover:underline">
+              {event.title}
+            </a>
+          ) : (
+            event.title
+          )}
+        </h3>
+        <p className="mt-1 line-clamp-3 max-w-3xl text-[13px] text-ink/70">{event.description}</p>
+        <p className="mt-1.5 flex flex-wrap gap-x-3 text-[12px] text-ink/60">
+          <span className={SEVERITY_TONE[event.severity] ?? SEVERITY_TONE.low}>{capitalise(event.severity)} severity</span>
+          <span>{prettyEventType(event.event_type)}</span>
+          <span>{event.affected_region}</span>
+          <span>{formatUtc(event.start_time ?? event.created_at)}</span>
+        </p>
       </div>
-    </section>
+      <dl className="flex gap-6 text-[12px] sm:text-right">
+        <div>
+          <dt className="text-ink/60">Price impact</dt>
+          <dd className={`text-[14px] tabular-nums ${typeof impact === "number" ? toneClass(impact) : "text-ink/60"}`}>
+            {typeof impact === "number" ? `${formatSigned(impact, 1)}%` : "Not scored"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-ink/60">Confidence</dt>
+          <dd className="text-[14px] tabular-nums">{Math.round(event.confidence * 100)}%</dd>
+        </div>
+      </dl>
+    </li>
   );
 }

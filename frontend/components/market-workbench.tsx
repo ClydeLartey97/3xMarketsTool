@@ -1,28 +1,30 @@
 "use client";
 /**
- * Market workbench — the single market page.
+ * Market page. The price chart and the evidence tabs sit on the left; the
+ * position ticket stays in view on the right (and comes first on phones).
  *
- * Information hierarchy (top to bottom):
- *   1. Market identity (compact strip with selector + spot)
- *   2. HERO: trade input + three bubbles + sticky follow-down bar
- *   3. Decision gate strip
- *   4. Price chart
- *   5. Scenario cards
- *   6. Path fan
- *   7. Audit layer (decomposition + sensitivity ladder, side by side)
- *   8. News briefs
- *   9. Events timeline
- *  10. Decisions diary + positions blotter
- *  11. Calibration panel + signal stack
- *
- * The three numbers are the gravitational centre. Everything beneath
- * exists to explain or back them up.
+ * The ticket, scenarios, simulated paths, chart lines and model inputs all
+ * read one assessment from `useRiskAssessment`, so they can't disagree.
  */
 import dynamic from "next/dynamic";
 import type { Route } from "next";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { CalibrationPanel } from "@/components/calibration-panel";
+import { ClientErrorBoundary } from "@/components/client-error-boundary";
+import { EventFeed } from "@/components/event-feed";
+import { NewsBriefs } from "@/components/news-briefs";
+import { PanelMessage } from "@/components/panel-message";
+import { PositionTicket } from "@/components/position-ticket";
+import { PositionsView } from "@/components/positions-view";
+import { RiskDecompositionPanel } from "@/components/risk-decomposition-panel";
+import { RiskPathFan } from "@/components/risk-path-fan";
+import { RiskSensitivityLadder } from "@/components/risk-sensitivity-ladder";
+import { RiskStickyBar } from "@/components/risk-sticky-bar";
+import { ScenarioCards } from "@/components/scenario-cards";
+import { Tabs, type TabItem } from "@/components/tabs";
 import {
   createDecision,
   getDashboard,
@@ -30,443 +32,254 @@ import {
   getPowerBIEmbedConfig,
   type DashboardSummary,
 } from "@/lib/api";
-
-import { ClientErrorBoundary } from "@/components/client-error-boundary";
-import { DecisionDiary } from "@/components/decision-diary";
-import { DecisionGateStrip } from "@/components/decision-gate-strip";
-import { MarketHero } from "@/components/market-hero";
-import { PositionBlotter } from "@/components/position-blotter";
-import { RiskDecompositionPanel } from "@/components/risk-decomposition-panel";
-import { RiskPathFan } from "@/components/risk-path-fan";
-import { RiskSensitivityLadder } from "@/components/risk-sensitivity-ladder";
-import { ScenarioCards } from "@/components/scenario-cards";
-import type { TradeInputState } from "@/components/trade-input-bar";
+import { formatPrice, formatSigned, formatUtc, toneClass } from "@/lib/format";
+import { priceForPnl } from "@/lib/risk-levels";
 import { useMarketStream } from "@/lib/use-market-stream";
-import { DashboardData, Market, PowerBIEmbedConfig, RiskAssessment } from "@/types/domain";
+import { useRiskAssessment } from "@/lib/use-risk-assessment";
+import { useTradeInputs } from "@/lib/use-trade-inputs";
+import type { DashboardData, Market, PowerBIEmbedConfig } from "@/types/domain";
 
-/**
- * Only genuinely secondary integrations stay lazy. The risk evidence and
- * book panels are imported up front so they can render as soon as the main
- * risk result arrives.
- */
-const PanelSkeleton = ({ height = 200 }: { height?: number }) => (
-  <div
-    className=" rounded-2xl border border-seam bg-bg"
-    style={{ height }}
-  />
-);
-
-const NewsBriefs = dynamic(
-  () => import("@/components/news-briefs").then((m) => m.NewsBriefs),
-  { ssr: false, loading: () => <PanelSkeleton height={200} /> },
-);
-const EventFeed = dynamic(
-  () => import("@/components/event-feed").then((m) => m.EventFeed),
-  { ssr: false, loading: () => <PanelSkeleton height={200} /> },
-);
-const CalibrationPanel = dynamic(
-  () => import("@/components/calibration-panel").then((m) => m.CalibrationPanel),
-  { ssr: false, loading: () => <PanelSkeleton height={200} /> },
-);
-const SignalStack = dynamic(
-  () => import("@/components/signal-stack").then((m) => m.SignalStack),
-  { ssr: false, loading: () => <PanelSkeleton height={200} /> },
-);
 const PowerBIReport = dynamic(
   () => import("@/components/power-bi-report").then((m) => m.PowerBIReport),
-  { ssr: false, loading: () => <PanelSkeleton height={200} /> },
+  { ssr: false, loading: () => <PanelMessage>Loading the report…</PanelMessage> },
 );
 
+const chartPlaceholder = (
+  <div className="flex h-[360px] items-center justify-center border border-seam text-[13px] text-ink/65 sm:h-[460px]">
+    Loading chart…
+  </div>
+);
 const KlinePriceChart = dynamic(
   () => import("@/components/kline-price-chart").then((m) => m.KlinePriceChart),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="flex h-[500px] items-center justify-center rounded-2xl border border-seam text-sm text-ink/40">
-        Loading chart…
-      </div>
-    ),
-  },
+  { ssr: false, loading: () => chartPlaceholder },
 );
 
-type PriceSource = Pick<DashboardData, "recent_prices" | "forecasts">;
-
-function buildHistory(source: PriceSource) {
-  return source.recent_prices.map((p) => ({
-    timestamp: p.timestamp,
-    value: p.price_value,
-  }));
-}
-
-function buildForecast(source: PriceSource) {
-  return source.forecasts.map((f) => ({
-    timestamp: f.forecast_for_timestamp,
-    point: f.point_estimate,
-    lower: f.lower_bound,
-    upper: f.upper_bound,
-  }));
-}
-
-export function MarketWorkbench({
-  markets,
-  market,
-}: {
-  markets: Market[];
-  market: Market;
-}) {
+export function MarketWorkbench({ markets, market }: { markets: Market[]; market: Market }) {
   const router = useRouter();
-  const [cursorTs, setCursorTs] = useState<number | null>(null);
-  const [risk, setRisk] = useState<RiskAssessment | null>(null);
-  const [riskLoading, setRiskLoading] = useState(false);
-  const [decisionRefresh, setDecisionRefresh] = useState(0);
-  const [bookSaving, setBookSaving] = useState(false);
-  const [bookError, setBookError] = useState<string | null>(null);
-  const [bookSavedAt, setBookSavedAt] = useState<number | null>(null);
+  const degraded = market.data_status === "degraded";
 
-  // Plan §5.4 — split the workbench load:
-  //   1. `summary` (lightweight, no alert refresh, no news/events) lands
-  //      first and feeds the chart + identity strip + hero context.
-  //   2. `dashboard` (full canonical payload) lands next and fills in the
-  //      news, events, and signal-stack panels.
-  // Both run in parallel so first useful paint is bounded by the smaller
-  // request, while no evidence panel is removed.
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  useEffect(() => {
-    let cancelled = false;
-    let dashboardTimer: ReturnType<typeof setTimeout> | null = null;
-    setSummary(null);
-    setDashboard(null);
+  const { inputs, ready, fromOpenPosition, update } = useTradeInputs(market.code, market.id);
+  const { data: risk, loading, error, retry } = useRiskAssessment({
+    marketCode: market.code,
+    ...inputs,
+    paused: degraded || !ready,
+  });
 
-    const loadDashboard = () => {
-      getDashboard(market.code)
-        .then((result) => {
-          if (!cancelled) setDashboard(result);
-        })
-        .catch(() => {
-          if (!cancelled) setDashboard(null);
-        });
-    };
-
-    getDashboardSummary(market.code)
-      .then((result) => {
-        if (!cancelled) setSummary(result);
-      })
-      .catch(() => {
-        if (!cancelled) setSummary(null);
-      })
-      .finally(() => {
-        if (!cancelled) {
-          dashboardTimer = setTimeout(loadDashboard, 250);
-        }
-      });
-    return () => {
-      cancelled = true;
-      if (dashboardTimer) clearTimeout(dashboardTimer);
-    };
-  }, [market.code]);
-
-  // Prefer the full dashboard for chart data once it arrives so the
-  // chart and news panels stay perfectly in sync; fall back to the
-  // summary while the full dashboard is in flight.
-  const chartSource: PriceSource | null = dashboard ?? summary;
-  const history = useMemo(() => (chartSource ? buildHistory(chartSource) : []), [chartSource]);
-  const forecast = useMemo(() => (chartSource ? buildForecast(chartSource) : []), [chartSource]);
-  const stream = useMarketStream(market.code);
-  const livePriceTick = stream.priceTick
-    ? { timestamp: stream.priceTick.timestamp, value: stream.priceTick.price_value }
-    : null;
-
-  const lastObserved =
-    chartSource?.recent_prices[chartSource.recent_prices.length - 1];
-  const latestForecast =
-    dashboard?.forecasts[0] ??
-    dashboard?.latest_forecast ??
-    summary?.forecasts[0] ??
-    summary?.latest_forecast ??
-    null;
-  const front =
-    lastObserved && latestForecast ? latestForecast.point_estimate - lastObserved.price_value : null;
-
-  // Translate the three P&L numbers into price levels on the chart. Same
-  // formula as `pnlToPrice` in risk-path-fan.tsx; kept inline so the chart
-  // and the fan agree to the cent. For a short, gains come from a falling
-  // price, so the sign flips through the position-sign denominator.
-  const riskOverlay = useMemo(() => {
-    if (!risk) return null;
-    const sign = risk.direction === "short" ? -1 : 1;
-    const denominator = sign * Math.max(1, risk.position_gbp);
-    return {
-      riskPrice: risk.spot_price * (1 + -risk.risk_gbp / denominator),
-      likelyPrice: risk.spot_price * (1 + risk.likely_gbp / denominator),
-      upsidePrice: risk.spot_price * (1 + risk.upside_gbp / denominator),
-    };
-  }, [risk]);
-
-  const handleAssessmentChange = useCallback(
-    (next: { data: RiskAssessment | null; loading: boolean; inputs: TradeInputState }) => {
-      setRisk(next.data);
-      setRiskLoading(next.loading);
-      setBookError(null);
-      setBookSavedAt(null);
-    },
-    [],
+  const { summary, dashboard, failed, reload } = useMarketData(market.code);
+  const prices = dashboard ?? summary;
+  const history = useMemo(
+    () => (prices?.recent_prices ?? []).map((p) => ({ timestamp: p.timestamp, value: p.price_value })),
+    [prices],
+  );
+  const forecast = useMemo(
+    () =>
+      (prices?.forecasts ?? []).map((f) => ({
+        timestamp: f.forecast_for_timestamp,
+        point: f.point_estimate,
+        lower: f.lower_bound,
+        upper: f.upper_bound,
+      })),
+    [prices],
   );
 
-  const handleAddToBook = useCallback(async () => {
-    if (!risk || bookSaving) return;
-    setBookSaving(true);
-    setBookError(null);
-    try {
-      const decisionLabel = risk.decision_gate?.label ?? "Saved read";
-      await createDecision({
-        market_code: risk.market_code,
-        position_gbp: risk.position_gbp,
-        direction: risk.direction === "short" ? "short" : "long",
-        horizon_hours: risk.horizon_hours,
-        risk_gbp: risk.risk_gbp,
-        likely_gbp: risk.likely_gbp,
-        upside_gbp: risk.upside_gbp,
-        thesis_text: `${decisionLabel}: ${risk.rationale}`.slice(0, 4000),
-        is_open: true,
-      });
-      setBookSavedAt(Date.now());
-      setDecisionRefresh((value) => value + 1);
-    } catch (err) {
-      setBookError(err instanceof Error ? err.message : "Could not add this read to the book");
-    } finally {
-      setBookSaving(false);
-    }
-  }, [risk, bookSaving]);
+  const { priceTick } = useMarketStream(market.code);
+  const livePriceTick = useMemo(
+    () => (priceTick ? { timestamp: priceTick.timestamp, value: priceTick.price_value } : null),
+    [priceTick],
+  );
+
+  const riskOverlay = useMemo(
+    () =>
+      risk
+        ? {
+            riskPrice: priceForPnl(risk, -risk.risk_gbp),
+            likelyPrice: priceForPnl(risk, risk.likely_gbp),
+            upsidePrice: priceForPnl(risk, risk.upside_gbp),
+          }
+        : null,
+    [risk],
+  );
+
+  const saving = useSavePosition(risk, inputs);
+  const powerBi = usePowerBiConfig(market.code);
+
+  const sizeInputRef = useRef<HTMLInputElement | null>(null);
+  const resultsRef = useRef<HTMLDivElement | null>(null);
+  const resultsScrolledPast = useScrolledPast(resultsRef);
+  const editPosition = useCallback(() => {
+    const input = sizeInputRef.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.select();
+    window.scrollTo({ top: Math.max(0, input.getBoundingClientRect().top + window.scrollY - 180) });
+  }, []);
+
+  const lastPrice = prices?.recent_prices[prices.recent_prices.length - 1];
+
+  const tabs: TabItem[] = [
+    { id: "scenarios", label: "Scenarios", content: <ScenarioCards data={risk} loading={loading} onRetry={retry} /> },
+    { id: "paths", label: "Simulated paths", content: <RiskPathFan data={risk} loading={loading} onRetry={retry} /> },
+    {
+      id: "model",
+      label: "Model inputs",
+      content: risk ? (
+        <div className="space-y-6">
+          <section>
+            <h3 className="mb-2 text-[13px] font-semibold">How the figures are worked out</h3>
+            <RiskDecompositionPanel data={risk} />
+          </section>
+          <section>
+            <h3 className="mb-0.5 text-[13px] font-semibold">What moves Risk most</h3>
+            <p className="mb-2 text-[13px] text-ink/65">Risk for this position with one input changed at a time.</p>
+            <RiskSensitivityLadder data={risk} />
+          </section>
+        </div>
+      ) : (
+        <PanelMessage>{loading ? "Running the assessment…" : "Inputs appear once the assessment has run."}</PanelMessage>
+      ),
+    },
+    {
+      id: "news",
+      label: "News and events",
+      content: dashboard ? (
+        <div className="space-y-6">
+          {dashboard.recent_events.length > 0 ? (
+            <section>
+              <h3 className="mb-2 text-[13px] font-semibold">Events</h3>
+              <EventFeed events={dashboard.recent_events.slice(0, 10)} />
+            </section>
+          ) : null}
+          <section>
+            <h3 className="mb-2 text-[13px] font-semibold">News</h3>
+            <NewsBriefs items={dashboard.recent_news.slice(0, 10)} />
+          </section>
+        </div>
+      ) : (
+        <PanelMessage onRetry={failed ? reload : undefined}>
+          {failed ? "Couldn't load the news." : "Loading news…"}
+        </PanelMessage>
+      ),
+    },
+    {
+      id: "positions",
+      label: "Positions",
+      content: <PositionsView market={market} refreshKey={saving.count} />,
+    },
+    { id: "record", label: "Track record", content: <CalibrationPanel marketId={market.id} /> },
+    ...(powerBi
+      ? [
+          {
+            id: "report",
+            label: "Power BI",
+            content: <PowerBIReport marketCode={market.code} compact initialConfig={powerBi} />,
+          },
+        ]
+      : []),
+  ];
 
   return (
-    <main className="space-y-6 pb-16">
-      {/* 1. Identity strip */}
-      <IdentityStrip
-        market={market}
-        markets={markets}
-        spot={lastObserved?.price_value}
-        nextH={latestForecast?.point_estimate}
-        front={front ?? undefined}
-        onChangeMarket={(code) => router.push(`/markets/${code}` as Route)}
-      />
+    <>
+      <RiskStickyBar visible={resultsScrolledPast} data={risk} onEdit={editPosition} />
+      <main className="pb-16">
+        <MarketHeading
+          market={market}
+          markets={markets}
+          price={lastPrice}
+          nextHour={prices?.forecasts[0]?.point_estimate ?? prices?.latest_forecast?.point_estimate}
+          onChangeMarket={(code) => router.push(`/markets/${code}${window.location.hash}` as Route)}
+        />
 
-      {/* 2. Hero — the three numbers */}
-      <MarketHero
-        marketId={market.id}
-        marketCode={market.code}
-        marketName={market.name}
-        dataStatus={market.data_status}
-        cursorTimestampMs={cursorTs}
-        onAssessmentChange={handleAssessmentChange}
-      />
-
-      {/* 3. Decision gate */}
-      {risk ? (
-        <SectionFrame title="Assessment">
-          <DecisionGateStrip data={risk} loading={riskLoading} />
-          <BookActionStrip
-            data={risk}
-            saving={bookSaving}
-            saved={bookSavedAt !== null}
-            error={bookError}
-            onSave={handleAddToBook}
-          />
-        </SectionFrame>
-      ) : null}
-
-      {/* 4. Chart */}
-      <SectionFrame
-        title="Price and forecast"
-      >
-        <ClientErrorBoundary
-          fallbackTitle="Chart failed to load"
-          fallbackBody="Reload the page to try again."
-        >
-          <div>
-            {chartSource ? (
-              <KlinePriceChart
-                marketId={market.id}
-                history={history}
-                forecast={forecast}
-                livePriceTick={livePriceTick}
-                events={dashboard?.recent_events ?? []}
-                timezoneLabel={market.timezone}
-                onCrosshair={(p) =>
-                  // Quantise to the hour: price data is hourly, so finer
-                  // timestamps are identical inputs to the risk engine —
-                  // without this, every pixel of crosshair travel fires a
-                  // fresh Monte Carlo run against the backend.
-                  setCursorTs(p ? Math.floor(p.timestampMs / 3_600_000) * 3_600_000 : null)
-                }
-                riskOverlay={riskOverlay}
-              />
-            ) : (
-              <div className="flex h-[520px] items-center justify-center border border-seam text-[13px] text-ink/50">
-                Loading chart…
-              </div>
-            )}
-          </div>
-        </ClientErrorBoundary>
-      </SectionFrame>
-
-      {/* 5. Scenarios */}
-      <SectionFrame title="Scenarios">
-        <ScenarioCards data={risk} loading={riskLoading} />
-      </SectionFrame>
-
-      {/* 6. Path fan */}
-      <SectionFrame
-        title="Simulated paths"
-        collapsibleOnMobile
-        defaultOpen={false}
-      >
-        <div>
-          <RiskPathFan data={risk} loading={riskLoading} />
-        </div>
-      </SectionFrame>
-
-      {/* 7. Audit layer */}
-      <SectionFrame
-        title="Model inputs"
-        collapsibleOnMobile
-        defaultOpen={false}
-      >
-        <div className="space-y-4">
-          <RiskDecompositionPanel data={risk} loading={riskLoading} />
-          <RiskSensitivityLadder data={risk} loading={riskLoading} />
-        </div>
-      </SectionFrame>
-
-      {/* 8. Power BI */}
-      <MarketPowerBISection marketCode={market.code} />
-
-      {/* 9. News + events */}
-      <SectionFrame
-        title="News and events"
-        collapsibleOnMobile
-        defaultOpen={false}
-      >
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div>
-            <NewsBriefs items={dashboard?.recent_news.slice(0, 10) ?? []} />
-          </div>
-          <div>
-            <EventFeed
-              events={dashboard?.recent_events.slice(0, 10) ?? []}
-              compact
-              title="Events"
+        <div className="mt-5 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_304px] xl:grid-cols-[minmax(0,1fr)_336px]">
+          <div className="lg:sticky lg:top-[60px] lg:order-2 lg:max-h-[calc(100vh-76px)] lg:overflow-y-auto">
+            <PositionTicket
+              inputs={inputs}
+              onChange={update}
+              fromOpenPosition={fromOpenPosition}
+              data={risk}
+              loading={loading}
+              error={error}
+              onRetry={retry}
+              degraded={degraded}
+              saving={saving.busy}
+              saved={saving.saved}
+              saveError={saving.error}
+              onSave={saving.save}
+              sizeInputRef={sizeInputRef}
+              resultsRef={resultsRef}
             />
           </div>
-        </div>
-      </SectionFrame>
 
-      {/* 10. Decisions + positions */}
-      <SectionFrame
-        title="Positions"
-        collapsibleOnMobile
-        defaultOpen={false}
-      >
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div>
-            <PositionBlotter refreshKey={decisionRefresh} />
-          </div>
-          <div>
-            <DecisionDiary marketId={market.id} refreshKey={decisionRefresh} />
-          </div>
-        </div>
-      </SectionFrame>
+          <div className="min-w-0 space-y-6">
+            <section aria-label="Price and forecast">
+              <ClientErrorBoundary fallbackTitle="Chart failed to load" fallbackBody="Reload the page to try again.">
+                {prices ? (
+                  <KlinePriceChart
+                    marketId={market.id}
+                    history={history}
+                    forecast={forecast}
+                    livePriceTick={livePriceTick}
+                    events={dashboard?.recent_events}
+                    currency={lastPrice?.currency}
+                    timezone={market.timezone}
+                    riskOverlay={riskOverlay}
+                  />
+                ) : failed ? (
+                  <PanelMessage onRetry={reload}>Couldn&apos;t load prices for this market.</PanelMessage>
+                ) : (
+                  chartPlaceholder
+                )}
+              </ClientErrorBoundary>
+            </section>
 
-      {/* 11. Deep calibration + signals */}
-      <SectionFrame
-        title="Calibration and signals"
-        collapsibleOnMobile
-        defaultOpen={false}
-      >
-        <div className="grid gap-4 lg:grid-cols-[1fr_1.6fr]">
-          <CalibrationPanel marketId={market.id} />
-          {dashboard ? <SignalStack dashboard={dashboard} /> : <div className="h-40 border border-seam" />}
+            <Tabs items={tabs} label="Details" />
+          </div>
         </div>
-      </SectionFrame>
-    </main>
+      </main>
+    </>
   );
 }
 
-function MarketPowerBISection({ marketCode }: { marketCode: string }) {
-  const [config, setConfig] = useState<PowerBIEmbedConfig | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setConfig(null);
-    getPowerBIEmbedConfig(marketCode)
-      .then((nextConfig) => {
-        if (!cancelled) {
-          setConfig(nextConfig.configured ? nextConfig : null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setConfig(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [marketCode]);
-
-  if (!config) {
-    return null;
-  }
-
-  return (
-    <SectionFrame
-      title="Power BI report"
-      collapsibleOnMobile
-      defaultOpen={false}
-    >
-      <PowerBIReport marketCode={marketCode} compact initialConfig={config} />
-    </SectionFrame>
-  );
-}
-
-function IdentityStrip({
+function MarketHeading({
   market,
   markets,
-  spot,
-  nextH,
-  front,
+  price,
+  nextHour,
   onChangeMarket,
 }: {
   market: Market;
   markets: Market[];
-  spot?: number;
-  nextH?: number;
-  front?: number;
+  price?: { price_value: number; currency: string; timestamp: string };
+  nextHour?: number;
   onChangeMarket: (code: string) => void;
 }) {
+  const move = price && nextHour !== undefined ? nextHour - price.price_value : null;
   return (
-    <section className="flex flex-wrap items-end justify-between gap-4 border-b border-seam pb-4">
+    <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
       <div>
-        <h1 className="text-xl font-semibold text-ink">{market.name}</h1>
-        <p className="mt-1 text-[12px] text-ink/55">
-          {market.region} · {market.timezone}
-        </p>
+        <nav aria-label="Breadcrumb" className="text-[12px] text-ink/65">
+          <Link href="/" className="hover:text-ink hover:underline">
+            Markets
+          </Link>
+          <span aria-hidden="true" className="mx-1.5">/</span>
+          {market.region}
+        </nav>
+        <h1 className="mt-0.5 text-xl font-semibold text-ink">{market.name}</h1>
       </div>
-      <div className="flex items-end gap-6">
-        {spot !== undefined ? <MiniStat label="Spot" value={spot.toFixed(2)} /> : null}
-        {nextH !== undefined ? <MiniStat label="Next hour" value={nextH.toFixed(2)} /> : null}
-        {front !== undefined ? (
-          <MiniStat
-            label="Front"
-            value={`${front >= 0 ? "+" : ""}${front.toFixed(2)}`}
-            tone={front >= 0 ? "up" : "dn"}
-          />
-        ) : null}
+      <div className="flex flex-wrap items-end gap-x-7 gap-y-3">
+        <dl className="flex gap-x-6 sm:gap-x-7">
+          <Stat label="Spot" value={price ? formatPrice(price.price_value, price.currency) : "—"} />
+          <Stat label="Next hour" value={price && nextHour !== undefined ? formatPrice(nextHour, price.currency) : "—"}>
+            {move !== null ? (
+              <span className={`ml-1.5 text-[13px] ${toneClass(move)}`}>{formatSigned(move)}</span>
+            ) : null}
+          </Stat>
+          <Stat label="Last price" value={price ? formatUtc(price.timestamp) : "—"} />
+        </dl>
         <select
           value={market.code}
           onChange={(event) => onChangeMarket(event.target.value)}
-          aria-label="Market"
-          className="h-8 rounded border border-seam bg-bg px-2 text-[13px] text-ink outline-none focus:border-seam-hi"
+          aria-label="Switch market"
+          className="hidden h-8 rounded border border-seam bg-bg px-2 text-[13px] text-ink sm:block"
         >
           {markets.map((m) => (
             <option key={m.code} value={m.code}>
@@ -475,114 +288,133 @@ function IdentityStrip({
           ))}
         </select>
       </div>
-    </section>
+    </header>
   );
 }
 
-function MiniStat({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone?: "up" | "dn";
-}) {
-  const toneClass = tone === "up" ? "text-price-up" : tone === "dn" ? "text-price-dn" : "text-ink";
+function Stat({ label, value, children }: { label: string; value: string; children?: React.ReactNode }) {
   return (
-    <div className="hidden text-right sm:block">
-      <p className="text-[12px] text-ink/50">{label}</p>
-      <p className={`font-mono text-[15px] tabular-nums ${toneClass}`}>{value}</p>
-    </div>
-  );
-}
-
-function formatGbp(value: number) {
-  const sign = value < 0 ? "-" : "";
-  const abs = Math.abs(value);
-  if (abs >= 1_000_000) return `${sign}£${(abs / 1_000_000).toFixed(2)}m`;
-  if (abs >= 10_000) return `${sign}£${(abs / 1000).toFixed(1)}k`;
-  return `${sign}£${abs.toFixed(0)}`;
-}
-
-function BookActionStrip({
-  data,
-  saving,
-  saved,
-  error,
-  onSave,
-}: {
-  data: RiskAssessment;
-  saving: boolean;
-  saved: boolean;
-  error: string | null;
-  onSave: () => void;
-}) {
-  return (
-    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-seam pt-3">
-      <p className="text-[13px] text-ink/70">
-        {data.direction === "short" ? "Short" : "Long"} {formatGbp(data.position_gbp)}, {data.horizon_hours}h horizon
-        {error ? <span className="ml-3 text-price-dn">{error}</span> : null}
-      </p>
-      <button
-        type="button"
-        onClick={onSave}
-        disabled={saving || saved}
-        className="h-8 shrink-0 rounded border border-ink bg-ink px-3 text-[13px] font-medium text-bg hover:bg-ink/85 disabled:cursor-not-allowed disabled:border-seam disabled:bg-transparent disabled:text-ink/45"
-      >
-        {saving ? "Saving…" : saved ? "Saved" : "Save position"}
-      </button>
+    <div>
+      <dt className="text-[12px] text-ink/65">{label}</dt>
+      <dd className="whitespace-nowrap text-[15px] tabular-nums">
+        {value}
+        {children}
+      </dd>
     </div>
   );
 }
 
 /**
- * Section wrapper with a sticky-ish header. On mobile, sections beyond
- * the first two collapse by default and are tap-to-expand so the user
- * isn't dumped into a 10-screen scroll. The hero is always visible —
- * collapse only applies to the evidence zone.
+ * Prices and forecasts arrive first from the light `summary` call; the full
+ * dashboard (news, events) follows.
  */
-function SectionFrame({
-  title,
-  children,
-  collapsibleOnMobile = false,
-  defaultOpen = true,
-}: {
-  title: string;
-  children: React.ReactNode;
-  collapsibleOnMobile?: boolean;
-  defaultOpen?: boolean;
-}) {
-  const [mobileOpen, setMobileOpen] = useState<boolean>(defaultOpen);
-  const [isMobile, setIsMobile] = useState<boolean>(false);
+function useMarketData(marketCode: string) {
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mq = window.matchMedia("(max-width: 767px)");
-    const update = () => setIsMobile(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
+    let cancelled = false;
+    setFailed(false);
+    getDashboardSummary(marketCode)
+      .then((result) => {
+        if (!cancelled) setSummary(result);
+      })
+      .catch(() => {
+        /* The full dashboard carries the same prices. */
+      })
+      .then(() => (cancelled ? null : getDashboard(marketCode)))
+      .then((result) => {
+        if (!cancelled && result) setDashboard(result);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [marketCode, attempt]);
 
-  const collapsed = collapsibleOnMobile && isMobile && !mobileOpen;
+  const reload = useCallback(() => setAttempt((value) => value + 1), []);
+  return { summary, dashboard, failed, reload };
+}
 
-  return (
-    <section className="space-y-2">
-      <header
-        className={`flex items-baseline justify-between gap-3 ${
-          collapsibleOnMobile ? "cursor-pointer md:cursor-default" : ""
-        }`}
-        onClick={() => {
-          if (collapsibleOnMobile && isMobile) setMobileOpen((v) => !v);
-        }}
-      >
-        <h2 className="text-[13px] font-semibold text-ink">{title}</h2>
-        {collapsibleOnMobile ? (
-          <span className="text-xs text-ink/45 md:hidden">{collapsed ? "+" : "−"}</span>
-        ) : null}
-      </header>
-      {collapsed ? null : children}
-    </section>
-  );
+function useSavePosition(
+  risk: ReturnType<typeof useRiskAssessment>["data"],
+  inputs: ReturnType<typeof useTradeInputs>["inputs"],
+) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [count, setCount] = useState(0);
+
+  // A different trade is a new position to save.
+  useEffect(() => {
+    setSaved(false);
+    setError(null);
+  }, [inputs]);
+
+  const save = useCallback(async () => {
+    if (!risk || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await createDecision({
+        market_code: risk.market_code,
+        position_gbp: risk.position_gbp,
+        direction: risk.direction === "short" ? "short" : "long",
+        horizon_hours: risk.horizon_hours,
+        risk_gbp: risk.risk_gbp,
+        likely_gbp: risk.likely_gbp,
+        upside_gbp: risk.upside_gbp,
+        thesis_text: `${risk.decision_gate?.label ?? "Saved read"}: ${risk.rationale}`.slice(0, 4000),
+        is_open: true,
+      });
+      setSaved(true);
+      setCount((value) => value + 1);
+    } catch {
+      setError("Couldn't save the position. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }, [risk, busy]);
+
+  return { busy, error, saved, count, save };
+}
+
+/** Null unless a Power BI report is set up for this market. */
+function usePowerBiConfig(marketCode: string): PowerBIEmbedConfig | null {
+  const [config, setConfig] = useState<PowerBIEmbedConfig | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getPowerBIEmbedConfig(marketCode)
+      .then((result) => {
+        if (!cancelled) setConfig(result.configured ? result : null);
+      })
+      .catch(() => {
+        /* Optional integration. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [marketCode]);
+  return config;
+}
+
+/** True once the element has scrolled up behind the app header. */
+function useScrolledPast(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [past, setPast] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const header = document.querySelector("header")?.getBoundingClientRect().height ?? 44;
+    const observer = new IntersectionObserver(
+      ([entry]) => setPast(!entry.isIntersecting && entry.boundingClientRect.bottom <= header),
+      { rootMargin: `-${Math.round(header)}px 0px 0px 0px` },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return past;
 }

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 const THEMES = ["light", "dark", "system"] as const;
 type Theme = (typeof THEMES)[number];
 
-const LABELS: Record<Theme, string> = { system: "System", light: "Sun", dark: "Moon" };
+const LABELS: Record<Theme, string> = { system: "System", light: "Light", dark: "Dark" };
 
 const ICONS: Record<Theme, ReactNode> = {
   system: (
@@ -55,7 +55,7 @@ export function ThemeToggle() {
 
   return (
     <div
-      className="flex h-7 items-center rounded border border-seam p-px text-ink/40"
+      className="flex h-7 items-center rounded border border-seam p-px text-ink/55"
       aria-label="Theme"
       role="group"
     >

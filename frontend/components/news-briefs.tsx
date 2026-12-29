@@ -1,102 +1,42 @@
-import { prettyEventType, prettyRegion } from "@/lib/typography";
-import { NewsArticle } from "@/types/domain";
+import { capitalise, formatUtc } from "@/lib/format";
+import { prettyEventType } from "@/lib/typography";
+import type { NewsArticle } from "@/types/domain";
 
-function credibilityColor(rating: number): string {
-  if (rating >= 97) return "text-price-up";
-  if (rating >= 92) return "text-price-info";
-  return "text-price-hot";
-}
-
-function formatPublishedTime(value: string) {
-  return new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(value));
-}
-
-const DIRECTION_STYLE: Record<string, string> = {
+const DIRECTION_TONE: Record<string, string> = {
   up: "text-price-up",
-  down: "text-price-dn",
   bullish: "text-price-up",
+  down: "text-price-dn",
   bearish: "text-price-dn",
-  uncertain: "text-price-warn",
-  neutral: "text-ink/40",
 };
 
 export function NewsBriefs({ items }: { items: NewsArticle[] }) {
+  if (items.length === 0) {
+    return <p className="border-y border-seam py-3 text-[13px] text-ink/65">No recent articles for this market.</p>;
+  }
   return (
-    <section className="border border-seam px-4 pb-1 pt-4">
-      <div className="sticky-panel-header -mx-4 -mt-4 mb-1 flex items-center justify-between gap-4 bg-bg px-4 pb-2 pt-3">
-        <div>
-          <h2 className="text-[13px] font-semibold text-ink">News</h2>
-        </div>
-        <span className="font-mono text-[10px] tracking-wider text-ink/50">
-          {items.length} articles
-        </span>
-      </div>
-
-      <div>
-        {items.length === 0 ? (
-          <div className="py-3 text-center">
-            <p className="text-[13px] text-ink/50">No articles</p>
-          </div>
-        ) : (
-          items.map((item) => (
-            <a
-              key={item.id}
-              href={item.source_url}
-              target="_blank"
-              rel="noreferrer"
-              className="group block border-b border-seam py-3 last:border-b-0"
-            >
-              {/* Meta row */}
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <span className={`font-mono text-[10px] font-semibold ${credibilityColor(item.credibility_rating)}`}>
-                  {item.credibility_rating}/100
+    <ul className="divide-y divide-seam border-y border-seam">
+      {items.map((item) => (
+        <li key={item.id}>
+          <a href={item.source_url} target="_blank" rel="noreferrer" className="group block py-3">
+            <h4 className="text-[14px] font-medium leading-snug text-ink group-hover:underline">{item.display_title}</h4>
+            {item.display_summary && item.display_summary !== item.display_title ? (
+              <p className="mt-1 line-clamp-2 max-w-3xl text-[13px] text-ink/70">{item.display_summary}</p>
+            ) : null}
+            <p className="mt-1.5 flex flex-wrap gap-x-3 text-[12px] text-ink/60">
+              <span>{item.source_name}</span>
+              <span>{formatUtc(item.published_at)}</span>
+              <span title={item.credibility_label}>Source rating {item.credibility_rating}/100</span>
+              {item.event_type ? <span>{prettyEventType(item.event_type)}</span> : null}
+              {item.price_direction && DIRECTION_TONE[item.price_direction] ? (
+                <span className={DIRECTION_TONE[item.price_direction]}>
+                  {capitalise(item.price_direction)} for prices
                 </span>
-                <span className="eyebrow text-[10px] text-ink/30">
-                  {item.credibility_label}
-                </span>
-                <span className="font-mono text-[10px] text-ink/22">·</span>
-                <span className="font-mono text-[10px] text-ink/40">{item.source_name}</span>
-                {item.is_auto_translated && (
-                  <span className="rounded bg-price-info/10 px-1.5 py-0.5 eyebrow text-[9px] text-price-info">
-                    {item.source_language.toUpperCase()} →
-                  </span>
-                )}
-              </div>
-
-              {/* Title */}
-              <h3 className="mb-1.5 text-sm font-semibold leading-snug text-ink transition-colors group-hover:text-ink/82">
-                {item.display_title}
-              </h3>
-
-              {/* Summary */}
-              <p className="line-clamp-2 text-xs leading-5 text-ink/56">{item.display_summary}</p>
-
-              {/* Footer — Sentence case metadata so headlines breathe. */}
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-ink/45">
-                <span>{formatPublishedTime(item.published_at)}</span>
-                {item.affected_region && <span>· {prettyRegion(item.affected_region)}</span>}
-                {item.event_type && (
-                  <span>· {prettyEventType(item.event_type)}</span>
-                )}
-                {item.price_direction && (
-                  <span className={DIRECTION_STYLE[item.price_direction] ?? "text-ink/45"}>
-                    · {item.price_direction.charAt(0).toUpperCase() + item.price_direction.slice(1)}
-                  </span>
-                )}
-                <span className="ml-auto text-ink/35 transition-colors group-hover:text-ink/60">
-                  Open →
-                </span>
-              </div>
-            </a>
-          ))
-        )}
-      </div>
-    </section>
+              ) : null}
+              {item.is_auto_translated ? <span>Translated from {item.source_language.toUpperCase()}</span> : null}
+            </p>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }

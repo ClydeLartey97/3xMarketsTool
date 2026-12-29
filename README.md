@@ -67,7 +67,7 @@ frontend/
   components/         three-number hero, trade input bar, sticky risk bar,
                       scenario cards, decomposition, sensitivity ladder,
                       path-fan, calibration badge, decision diary, position
-                      blotter, KLineCharts chart, grid topology view, markets
+                      positions, KLineCharts chart, grid topology view, markets
                       ticker, news / events feeds
   lib/                API client, market-history and risk-assessment hooks,
                       typography tokens
@@ -479,7 +479,8 @@ RSS ingestion pulls recent articles from public energy sources and avoids duplic
 ## Frontend Pages
 
 - `/`: live multi-market ticker, market cards, range-selectable history chart (`1D | 1W | 1M | 1Y | 2Y | Max`), latest forecast, data-quality + backtest strips, and event context.
-- `/markets/{marketCode}`: market workbench. A trade input bar drives three large `Risk / Likely / Upside` bubbles, with a sticky compact bar that follows the user down the page. The evidence zone includes the KLineCharts price chart with forecast and risk price overlays, decision gate, scenario cards, path fan, risk decomposition, sensitivity ladder, news, structured events, calibration, signal stack, position blotter, and decision diary.
+- `/markets/{marketCode}`: market page. The price chart shows the forecast range and the prices at which the position would make its Risk, Likely and Upside figures. The position ticket (size, direction, horizon, results, model checks, save) stays beside it, or first on phones. Tabs below hold scenarios, simulated paths, model inputs, news and events, positions, and track record.
+- `/positions`: every saved position with its combined risk. Close, reopen or delete from here.
 - `/grid`: DC-OPF topology view with LMP-shaded buses, utilisation-coloured edges, and binding-line highlighting.
 - `/events`: all structured market events.
 - `/developer`: API endpoint and platform notes.

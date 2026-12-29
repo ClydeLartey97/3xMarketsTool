@@ -25,3 +25,9 @@ def test_markets_overview_endpoint_runs(client) -> None:
     assert isinstance(overview, list)
     assert overview
     assert {"market", "spot", "next_forecast", "data_status"} <= set(overview[0])
+    priced = [row for row in overview if row["spot"] is not None]
+    for row in priced:
+        assert row["currency"]
+        assert row["last_price_at"]
+        assert 1 <= len(row["recent_prices"]) <= 24
+        assert row["recent_prices"][-1] == round(row["spot"], 2)

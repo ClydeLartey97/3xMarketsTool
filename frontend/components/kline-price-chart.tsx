@@ -20,13 +20,8 @@ import {
   getMarketTimeseries,
   type MarketTimeseriesPoint,
 } from "@/lib/api";
+import { formatPercent, formatUtc, parseUtc } from "@/lib/format";
 import type { EventItem } from "@/types/domain";
-
-type CrosshairPayload = {
-  timestampMs: number;
-  price: number;
-  isForecast: boolean;
-};
 
 export type KlinePriceChartProps = {
   marketId: number;
@@ -34,15 +29,15 @@ export type KlinePriceChartProps = {
   forecast: ChartForecastPoint[];
   livePriceTick?: ChartHistoryPoint | null;
   events?: EventItem[];
-  timezoneLabel?: string;
-  onCrosshair?: (payload: CrosshairPayload | null) => void;
+  currency?: string | null;
+  timezone?: string;
   riskOverlay?: RiskOverlay | null;
 };
 
 const SEVERITY_CLASS: Record<string, string> = {
-  high: "border-price-dn bg-price-dn text-bg",
-  medium: "border-price-warn bg-price-warn text-bg",
-  low: "border-price-up bg-price-up text-bg",
+  high: "bg-price-dn",
+  medium: "bg-price-warn",
+  low: "bg-ink/60",
 };
 
 const DAY_MS = 86_400_000;
@@ -71,7 +66,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 function eventTimeMs(event: EventItem) {
-  return new Date(event.start_time ?? event.created_at).getTime();
+  return parseUtc(event.start_time ?? event.created_at).getTime();
 }
 
 export function KlinePriceChart({
@@ -80,14 +75,15 @@ export function KlinePriceChart({
   forecast,
   livePriceTick,
   events = [],
-  timezoneLabel,
-  onCrosshair,
+  currency,
+  timezone,
   riskOverlay,
 }: KlinePriceChartProps) {
   const [fundamentals, setFundamentals] = useState<MarketTimeseriesPoint[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<EventItem | null>(null);
   const [preset, setPreset] = useState<HistoryPreset | null>("1W");
   const [window, setWindow] = useState<HistoryWindow>(() => windowForPreset("1W"));
+  const [customOpen, setCustomOpen] = useState(false);
   const [draftFrom, setDraftFrom] = useState(() => toDateInput(windowForPreset("1W").from));
   const [draftTo, setDraftTo] = useState(() => toDateInput(windowForPreset("1W").to));
 
@@ -118,53 +114,70 @@ export function KlinePriceChart({
 
   const today = toDateInput(new Date().toISOString());
   const dateInput =
-    "h-7 rounded border border-seam bg-bg px-1.5 font-mono text-[12px] text-ink outline-none focus:border-seam-hi";
+    "h-8 rounded border border-seam bg-bg px-1.5 text-[12px] tabular-nums text-ink focus:border-seam-hi";
+  const segment = (active: boolean) =>
+    `px-2 text-[12px] tabular-nums sm:px-2.5 ${active ? "bg-ink text-bg" : "text-ink/70 hover:text-ink"}`;
   const rangeControls = (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="flex h-7 divide-x divide-seam rounded border border-seam" role="group" aria-label="Date range">
+    <>
+      <div className="flex h-8 divide-x divide-seam overflow-hidden rounded border border-seam" role="group" aria-label="Date range">
         {HISTORY_PRESETS.map((item) => (
           <button
             key={item}
             type="button"
-            onClick={() => choosePreset(item)}
+            onClick={() => {
+              choosePreset(item);
+              setCustomOpen(false);
+            }}
             aria-pressed={preset === item}
-            className={`px-2 font-mono text-[12px] ${preset === item ? "bg-ink text-bg" : "text-ink/60 hover:text-ink"}`}
+            className={segment(preset === item)}
           >
             {item}
           </button>
         ))}
+        <button
+          type="button"
+          aria-expanded={customOpen}
+          onClick={() => setCustomOpen((value) => !value)}
+          className={segment(preset === null)}
+        >
+          Dates
+        </button>
       </div>
-      <label className="flex items-center gap-1 text-[12px] text-ink/55">
-        From
-        <input
-          type="date"
-          value={draftFrom}
-          max={draftTo || today}
-          onChange={(event) => {
-            setDraftFrom(event.target.value);
-            applyCustomRange(event.target.value, draftTo);
-          }}
-          className={dateInput}
-        />
-      </label>
-      <label className="flex items-center gap-1 text-[12px] text-ink/55">
-        To
-        <input
-          type="date"
-          value={draftTo}
-          min={draftFrom}
-          max={today}
-          onChange={(event) => {
-            setDraftTo(event.target.value);
-            applyCustomRange(draftFrom, event.target.value);
-          }}
-          className={dateInput}
-        />
-      </label>
-      <span className="text-[12px] text-ink/45">
+      {customOpen ? (
+        <div className="flex flex-wrap items-center gap-2 text-[12px] text-ink/65">
+          <label className="flex items-center gap-1">
+            From
+            <input
+              type="date"
+              value={draftFrom}
+              max={draftTo || today}
+              onChange={(event) => {
+                setDraftFrom(event.target.value);
+                applyCustomRange(event.target.value, draftTo);
+              }}
+              className={dateInput}
+            />
+          </label>
+          <label className="flex items-center gap-1">
+            To
+            <input
+              type="date"
+              value={draftTo}
+              min={draftFrom}
+              max={today}
+              onChange={(event) => {
+                setDraftTo(event.target.value);
+                applyCustomRange(draftFrom, event.target.value);
+              }}
+              className={dateInput}
+            />
+          </label>
+        </div>
+      ) : null}
+      <span role="status" className="text-[12px] text-ink/65">
         {isLoading ? "Loading…" : error ? <span className="text-price-dn">{error}</span> : BUCKET_LABEL[bucket]}
       </span>
-    </div>
+    </>
   );
 
   useEffect(() => {
@@ -183,105 +196,110 @@ export function KlinePriceChart({
 
   const timeBounds = useMemo(() => {
     const timestamps = [...chartHistory.map((p) => p.timestamp), ...forecast.map((p) => p.timestamp)]
-      .map((timestamp) => new Date(timestamp).getTime())
+      .map((timestamp) => parseUtc(timestamp).getTime())
       .filter(Number.isFinite);
-    return {
-      min: Math.min(...timestamps),
-      max: Math.max(...timestamps),
-    };
+    return timestamps.reduce(
+      (bounds, time) => ({ min: Math.min(bounds.min, time), max: Math.max(bounds.max, time) }),
+      { min: Infinity, max: -Infinity },
+    );
   }, [chartHistory, forecast]);
 
   const eventMarkers = useMemo(() => {
     const span = Math.max(1, timeBounds.max - timeBounds.min);
     return events
-      .map((event) => ({
-        event,
-        leftPct: clamp(((eventTimeMs(event) - timeBounds.min) / span) * 100, 0, 100),
-      }))
-      .filter((item) => Number.isFinite(item.leftPct));
+      .map((event) => ({ event, leftPct: ((eventTimeMs(event) - timeBounds.min) / span) * 100 }))
+      .filter((item) => item.leftPct >= 0 && item.leftPct <= 100);
   }, [events, timeBounds]);
 
-  const fundamentalSlice = fundamentals.slice(-96);
-
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
       <PriceChart
         history={chartHistory}
         forecast={forecast}
         livePriceTick={livePriceTick}
-        timezoneLabel={timezoneLabel}
-        onCrosshair={onCrosshair}
+        currency={currency}
+        timezone={timezone}
         riskOverlay={riskOverlay}
         bucket={bucket}
         toolbarStart={rangeControls}
       />
 
-      <div className="rounded-xl border border-seam p-3">
-        <div className="mb-2 flex items-center justify-between eyebrow text-[10px] text-ink/40">
-          <span>Wind / solar share</span>
-          <span>{fundamentalSlice.length}h</span>
-        </div>
-        <div className="flex h-10 items-end gap-px overflow-hidden rounded-md bg-bg p-1">
-          {fundamentalSlice.map((point) => {
-            const wind = clamp(point.wind_share ?? 0, 0, 1);
-            const solar = clamp(point.solar_share ?? 0, 0, 1);
-            return (
-              <div key={point.timestamp} className="flex min-w-[3px] flex-1 flex-col justify-end gap-px">
-                <span className="block rounded-sm bg-price-info/60" style={{ height: `${Math.max(2, wind * 34)}px` }} />
-                <span className="block rounded-sm bg-amber-300/75" style={{ height: `${Math.max(2, solar * 34)}px` }} />
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <RenewableShare points={fundamentals.slice(-96)} />
 
-      <div className="relative rounded-xl border border-seam p-3">
-        <div className="mb-2 flex items-center justify-between eyebrow text-[10px] text-ink/40">
-          <span>Event markers</span>
-          <span>{eventMarkers.length}</span>
-        </div>
-        <div className="relative h-10 rounded-md bg-bg">
-          {eventMarkers.map(({ event, leftPct }) => (
-            <button
-              key={event.id}
-              type="button"
-              title={event.title}
-              onClick={() => setSelectedEvent(event)}
-              className={`absolute top-3 h-0 w-0 -translate-x-1/2 border-x-[7px] border-b-[13px] border-x-transparent ${
-                SEVERITY_CLASS[event.severity] ?? SEVERITY_CLASS.low
-              }`}
-              style={{ left: `${leftPct}%` }}
-            />
-          ))}
-        </div>
-        {selectedEvent ? (
-          <div className="mt-3 rounded-lg border border-seam bg-bg p-3">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold text-ink">{selectedEvent.title}</p>
-                <p className="mt-1 text-[11px] leading-relaxed text-ink/60">{selectedEvent.description}</p>
-                {selectedEvent.source_url ? (
-                  <a
-                    href={selectedEvent.source_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-2 inline-block eyebrow text-[10px] text-ink/38 hover:text-ink/70"
-                  >
-                    Open article →
-                  </a>
-                ) : null}
-              </div>
+      {eventMarkers.length > 0 ? (
+        <section>
+          <h3 className="mb-1.5 text-[12px] font-medium text-ink/70">Events in this range</h3>
+          <div className="relative h-7 border-y border-seam">
+            {eventMarkers.map(({ event, leftPct }) => (
               <button
+                key={event.id}
                 type="button"
-                onClick={() => setSelectedEvent(null)}
-                className="rounded px-2 py-1 text-sm text-ink/45 hover:bg-surface hover:text-ink"
+                title={event.title}
+                aria-label={event.title}
+                aria-pressed={selectedEvent?.id === event.id}
+                onClick={() => setSelectedEvent((current) => (current?.id === event.id ? null : event))}
+                className="absolute top-0 flex h-full w-5 -translate-x-1/2 items-center justify-center"
+                style={{ left: `${leftPct}%` }}
               >
-                ×
+                <span className={`h-2.5 w-2.5 rounded-full ${SEVERITY_CLASS[event.severity] ?? SEVERITY_CLASS.low}`} />
               </button>
-            </div>
+            ))}
           </div>
-        ) : null}
-      </div>
+          {selectedEvent ? (
+            <div className="mt-2 text-[13px]">
+              <p className="font-medium">{selectedEvent.title}</p>
+              <p className="mt-0.5 text-[12px] text-ink/65">
+                {formatUtc(selectedEvent.start_time ?? selectedEvent.created_at)}
+              </p>
+              <p className="mt-1 max-w-3xl text-ink/75">{selectedEvent.description}</p>
+              {selectedEvent.source_url ? (
+                <a href={selectedEvent.source_url} target="_blank" rel="noreferrer" className="mt-1 inline-block underline underline-offset-2">
+                  Open article
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
     </div>
+  );
+}
+
+/** Wind and solar as a share of demand, stacked per hour. Hidden without data. */
+function RenewableShare({ points }: { points: MarketTimeseriesPoint[] }) {
+  const known = points.filter((point) => point.wind_share !== null || point.solar_share !== null);
+  if (known.length < 2) return null;
+  const share = (value: number | null) => clamp(value ?? 0, 0, 1);
+  const latest = known[known.length - 1];
+  // Scale to the busiest hour, so low shares are still readable.
+  const peak = Math.max(0.05, ...known.map((point) => share(point.wind_share) + share(point.solar_share)));
+
+  return (
+    <section>
+      <div className="mb-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] text-ink/70">
+        <h3 className="font-medium">Wind and solar, share of demand</h3>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 bg-price-info" /> Wind {formatPercent(share(latest.wind_share))}
+        </span>
+        <span className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 bg-price-warn" /> Solar {formatPercent(share(latest.solar_share))}
+        </span>
+        <span className="text-ink/60">
+          Last {known.length} hours, tallest bar {formatPercent(peak)}
+        </span>
+      </div>
+      <div className="flex h-12 items-end gap-px border-b border-seam">
+        {known.map((point) => (
+          <div
+            key={point.timestamp}
+            title={`${formatUtc(point.timestamp)}: wind ${formatPercent(share(point.wind_share))}, solar ${formatPercent(share(point.solar_share))}`}
+            className="flex h-full min-w-0 flex-1 flex-col justify-end"
+          >
+            <span className="block bg-price-warn" style={{ height: `${(share(point.solar_share) / peak) * 100}%` }} />
+            <span className="block bg-price-info" style={{ height: `${(share(point.wind_share) / peak) * 100}%` }} />
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }

@@ -1,179 +1,74 @@
 "use client";
 /**
- * Radar — proactive cross-market opportunity & threat board.
- *
- * Fetches the ranked scan from `GET /api/radar` and renders two columns:
- * Opportunities (positive, gate-clear edge) and Threats (exposure / negative
- * skew / maturing catalyst, including the user's open book). Each card deep-links
- * into the market workbench. Live refresh is layered on in a later step; for now
- * this fetches once on mount.
+ * Radar: the ranked scan from `GET /api/radar` as two tables. Each row opens
+ * the market with the scanned position already filled in.
  */
 import type { Route } from "next";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PanelMessage } from "@/components/panel-message";
 import { getRadar, type RadarItem, type RadarResponse } from "@/lib/api";
+import { capitalise, formatGbp, formatUtc, toneClass } from "@/lib/format";
 import { useMarketStream } from "@/lib/use-market-stream";
+import { marketHref } from "@/lib/use-trade-inputs";
 
-// Poll floor: refresh even if the live stream is unavailable. The worker
-// only rescans every ~30 min and pushes `radar_updated` over the stream, so
-// this is a safety net, not the live path — keep it slow to spare quota.
+// Refresh even if the live stream is unavailable. The worker only rescans
+// every ~30 min and pushes `radar_updated` over the stream, so this is a
+// safety net, not the live path — keep it slow to spare quota.
 const RADAR_POLL_MS = 300_000;
 
-function fmtGbp(value: number): string {
-  const sign = value < 0 ? "−" : "";
-  const abs = Math.abs(value);
-  if (abs >= 1000) return `${sign}£${Math.round(abs).toLocaleString()}`;
-  return `${sign}£${abs.toFixed(0)}`;
+/** Same as RADAR_UNIT_POSITION_GBP in the backend. */
+const SCAN_POSITION = 100_000;
+
+function describeReason(item: RadarItem): string {
+  // The backend's default opportunity text repeats the edge column.
+  const gate = /^Reward\/risk edge .*; gate: (\w+)$/.exec(item.reason)?.[1];
+  if (!gate) return item.reason;
+  if (gate === "clear") return "Passes the model checks";
+  if (gate === "block") return "Fails the model checks";
+  return item.edge_score < 0.25 ? "Positive but thin" : "Positive, needs stronger confirmation";
 }
 
-const CAL_CHIP: Record<string, string> = {
-  honest: "bg-price-up/10 text-price-up",
-  overstating: "bg-price-hot/10 text-price-hot",
-  understating: "bg-price-dn/10 text-price-dn",
-  collecting: "bg-ink/5 text-ink/40",
-  unknown: "bg-ink/5 text-ink/40",
+function catalyst(item: RadarItem): string | null {
+  if (item.hours_to_catalyst === null) return null;
+  return item.hours_to_catalyst >= 1 ? `Event in ${Math.round(item.hours_to_catalyst)}h` : "Event under way";
+}
+
+const CALIBRATION_NOTE: Record<string, string> = {
+  understating: "Past losses here were worse than predicted",
+  overstating: "Past losses here were smaller than predicted",
 };
-
-function Stat({ label, value, tone }: { label: string; value: string; tone: string }) {
-  return (
-    <div>
-      <p className="eyebrow text-[9px] text-ink/30">{label}</p>
-      <p className={`font-mono text-sm font-semibold tabular-nums ${tone}`}>{value}</p>
-    </div>
-  );
-}
-
-function RadarCard({ item }: { item: RadarItem }) {
-  return (
-    <Link
-      href={`/markets/${item.market_code}` as Route}
-      className="group block rounded-2xl border border-seam p-4 transition-all duration-200 hover:border-seam-hi"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="eyebrow text-[10px] text-ink/30">
-              {item.market_code}
-            </span>
-            <span
-              className={`rounded px-1.5 py-0.5 eyebrow text-[9px] font-semibold ${
-                item.direction === "long"
-                  ? "bg-price-up/10 text-price-up"
-                  : "bg-price-dn/10 text-price-dn"
-              }`}
-            >
-              {item.direction}
-            </span>
-          </div>
-          <h4 className="mt-0.5 text-sm font-semibold leading-tight text-ink">{item.market_name}</h4>
-        </div>
-        {item.hours_to_catalyst != null ? (
-          <span className="shrink-0 rounded-lg bg-price-hot/10 px-2 py-1 font-mono text-[10px] font-medium text-price-hot">
-            {item.hours_to_catalyst >= 1
-              ? `catalyst ${Math.round(item.hours_to_catalyst)}h`
-              : "catalyst now"}
-          </span>
-        ) : null}
-      </div>
-
-      <div className="mt-3 grid grid-cols-3 gap-2">
-        <Stat label="Risk" value={fmtGbp(item.risk_gbp)} tone="text-price-dn" />
-        <Stat
-          label="Likely"
-          value={fmtGbp(item.likely_gbp)}
-          tone={item.likely_gbp >= 0 ? "text-price-up" : "text-price-dn"}
-        />
-        <Stat label="Upside" value={fmtGbp(item.upside_gbp)} tone="text-ink" />
-      </div>
-
-      <div className="mt-3 flex items-center justify-between border-t border-seam pt-2.5 text-[11px] text-ink/35">
-        <span>
-          edge <span className="font-mono text-ink/60">{item.edge_score.toFixed(2)}</span>
-        </span>
-        <span
-          className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
-            CAL_CHIP[item.calibration_status] ?? CAL_CHIP.unknown
-          }`}
-        >
-          {item.calibration_status}
-        </span>
-      </div>
-      <p className="mt-2 text-[11px] leading-snug text-ink/45">{item.reason}</p>
-    </Link>
-  );
-}
-
-function Column({
-  title,
-  accent,
-  items,
-  emptyText,
-  loading,
-}: {
-  title: string;
-  accent: string;
-  items: RadarItem[];
-  emptyText: string;
-  loading: boolean;
-}) {
-  return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h3 className={`eyebrow text-xs font-semibold ${accent}`}>{title}</h3>
-        {!loading ? (
-          <span className="font-mono text-[10px] text-ink/30">{items.length}</span>
-        ) : null}
-      </div>
-      {loading ? (
-        <div className="flex flex-col gap-3">
-          <div className="skeleton h-32 w-full rounded-2xl" />
-          <div className="skeleton h-32 w-full rounded-2xl" />
-        </div>
-      ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-seam bg-surface/40 p-6 text-center text-xs text-ink/35">
-          {emptyText}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {items.map((item) => (
-            <RadarCard key={`${item.market_code}-${item.direction}`} item={item} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
 
 export function RadarPanel() {
   const [data, setData] = useState<RadarResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const mounted = useRef(true);
 
   const refresh = useCallback(async () => {
+    setRefreshing(true);
     try {
-      const d = await getRadar();
+      const result = await getRadar();
       if (!mounted.current) return;
-      setData(d);
-      setError(false);
+      setData(result);
+      setFailed(false);
     } catch {
-      if (mounted.current) setError(true);
+      if (mounted.current) setFailed(true);
     } finally {
-      if (mounted.current) setLoading(false);
+      if (mounted.current) setRefreshing(false);
     }
   }, []);
 
-  // Initial fetch + interval poll floor. Polls are skipped while the tab is
-  // hidden; a visibility listener catches the board up on return instead.
+  // Polls are skipped while the tab is hidden; returning to it catches up.
   useEffect(() => {
     mounted.current = true;
-    refresh();
+    void refresh();
     const id = setInterval(() => {
-      if (!document.hidden) refresh();
+      if (!document.hidden) void refresh();
     }, RADAR_POLL_MS);
     const onVisible = () => {
-      if (!document.hidden) refresh();
+      if (!document.hidden) void refresh();
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
@@ -183,52 +78,129 @@ export function RadarPanel() {
     };
   }, [refresh]);
 
-  // Live: the worker publishes `radar_updated` on the ALL channel after each scan.
   const { lastMessage } = useMarketStream("ALL");
   useEffect(() => {
-    if (lastMessage?.type === "radar_updated") {
-      refresh();
-    }
+    if (lastMessage?.type === "radar_updated") void refresh();
   }, [lastMessage, refresh]);
 
-  if (error) {
-    return (
-      <div className="rounded-2xl border border-seam p-6 text-sm text-ink/50">
-        The radar is unavailable right now. It will reappear once a scan completes.
-      </div>
+  if (!data) {
+    return failed ? (
+      <PanelMessage onRetry={refresh}>Couldn&apos;t run the scan. The data service may still be starting.</PanelMessage>
+    ) : (
+      <PanelMessage>Scanning every market. The first scan can take a minute.</PanelMessage>
     );
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-ink/40">
-          Ranked across {data?.universe_count ?? "—"} markets
-          {data ? ` · ${data.horizon_hours}h horizon` : ""}
-        </p>
-        {data?.stale ? (
-          <span className="rounded-lg bg-ink/5 px-2.5 py-1 eyebrow text-[10px] text-ink/40">
-            Computing first scan…
-          </span>
-        ) : null}
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-ink/65">
+        <span>
+          {data.universe_count} markets scanned {formatUtc(data.generated_at)}
+          {data.failed.length > 0 ? `, ${data.failed.length} skipped` : ""}
+        </span>
+        {failed ? <span className="text-price-warn">Last refresh failed, showing the earlier scan</span> : null}
+        <button
+          type="button"
+          onClick={() => void refresh()}
+          disabled={refreshing}
+          className="h-7 rounded border border-seam px-2.5 text-ink/75 hover:border-seam-hi hover:text-ink disabled:opacity-60"
+        >
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
       </div>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Column
-          title="Opportunities"
-          accent="text-price-up"
-          items={data?.opportunities ?? []}
-          emptyText="None right now."
-          loading={loading}
-        />
-        <Column
-          title="Threats"
-          accent="text-price-dn"
-          items={data?.threats ?? []}
-          emptyText="None right now."
-          loading={loading}
-        />
-      </div>
+      <RadarTable
+        title="Opportunities"
+        note="The likely outcome is a gain."
+        items={data.opportunities}
+        empty="No market has a positive edge right now."
+        horizon={data.horizon_hours}
+      />
+      <RadarTable
+        title="Threats"
+        note="Weak or risky markets, and open positions whose risk has grown."
+        items={data.threats}
+        empty="Nothing to flag right now."
+        horizon={data.horizon_hours}
+      />
     </div>
+  );
+}
+
+function RadarTable({
+  title,
+  note,
+  items,
+  empty,
+  horizon,
+}: {
+  title: string;
+  note: string;
+  items: RadarItem[];
+  empty: string;
+  horizon: number;
+}) {
+  const head = "whitespace-nowrap px-3 py-2 text-right font-medium";
+  const num = "whitespace-nowrap px-3 py-2.5 text-right align-top tabular-nums";
+  return (
+    <section>
+      <h2 className="text-[14px] font-semibold">{title}</h2>
+      <p className="mb-2 text-[12px] text-ink/65">{note}</p>
+      {items.length === 0 ? (
+        <PanelMessage>{empty}</PanelMessage>
+      ) : (
+        <div className="overflow-x-auto border border-seam">
+          <table className="w-full border-collapse text-[13px] lg:table-fixed">
+            <thead>
+              <tr className="border-b border-seam bg-surface text-[12px] text-ink/65">
+                <th scope="col" className="px-3 py-2 text-left font-medium lg:w-[24%]">Market</th>
+                <th scope="col" className="hidden px-3 py-2 text-left font-medium sm:table-cell lg:w-[8%]">Direction</th>
+                <th scope="col" className={head}>Risk</th>
+                <th scope="col" className={head}>Likely</th>
+                <th scope="col" className={`${head} hidden sm:table-cell`}>Upside</th>
+                <th scope="col" title="Likely gain divided by risk" className={`${head} hidden sm:table-cell`}>Edge</th>
+                <th scope="col" className="hidden px-3 py-2 text-left font-medium lg:table-cell lg:w-[32%]">Why</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => {
+                const direction = item.direction === "short" ? "short" : "long";
+                const notes = [describeReason(item), catalyst(item), CALIBRATION_NOTE[item.calibration_status]]
+                  .filter(Boolean)
+                  .join(". ");
+                return (
+                  <tr
+                    key={`${item.market_code}-${direction}-${item.reason}`}
+                    className="border-b border-seam last:border-b-0 hover:bg-surface"
+                  >
+                    <td className="px-3 py-2.5 align-top">
+                      <Link
+                        href={
+                          marketHref(item.market_code, {
+                            position: SCAN_POSITION,
+                            direction,
+                            horizon,
+                          }) as Route
+                        }
+                        className="text-ink hover:underline"
+                      >
+                        {item.market_name}
+                      </Link>
+                      <span className="block text-[12px] text-ink/65 sm:hidden">{capitalise(direction)}</span>
+                      <span className="mt-0.5 block text-[12px] text-ink/65 lg:hidden">{notes}</span>
+                    </td>
+                    <td className="hidden px-3 py-2.5 align-top sm:table-cell">{capitalise(direction)}</td>
+                    <td className={`${num} text-price-dn`}>{formatGbp(item.risk_gbp)}</td>
+                    <td className={`${num} ${toneClass(item.likely_gbp)}`}>{formatGbp(item.likely_gbp, true)}</td>
+                    <td className={`${num} hidden text-price-up sm:table-cell`}>{formatGbp(item.upside_gbp, true)}</td>
+                    <td className={`${num} hidden sm:table-cell`}>{item.edge_score.toFixed(2)}</td>
+                    <td className="hidden px-3 py-2.5 align-top text-ink/75 lg:table-cell">{notes}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

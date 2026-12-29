@@ -42,6 +42,8 @@ electricity markets. FastAPI backend (`backend/`) + Next.js 16 frontend
 - `make setup` creates `backend/.venv` and installs everything; `make dev` runs both servers (frontend :3000, backend :8000, SQLite).
 - **The repo currently sits in `~/Documents`, which iCloud syncs.** iCloud creates conflict copies like `node_modules 2` and can break `node_modules` and the venv. If installs act strangely, move the project outside iCloud (e.g. `~/Code`). `.trash_*` folders in the repo root are moved-aside broken copies and can be deleted.
 - Checks: `cd frontend && npx tsc --noEmit && npm run lint:nocache`; backend `PYTHONPATH=. .venv/bin/python -m pytest -q`. Known failures on `main`, unrelated to recent work: `tests/test_rate_limit.py::test_rate_limits_are_per_user_and_route_specific`, and two tests expecting `sigma_price` in the forecast snapshot (`test_forecast_distribution.py::test_sigma_price_is_persisted_in_snapshot`, `test_risk_engine.py::test_band_to_sigma_round_trip_via_snapshot`).
+- Run pytest in one process: the tests share `backend/test_threex.db`, so two runs at once fail with database errors.
+- `npm run build` prerenders `/`, so it needs the backend up plus `SERVER_AUTO_LOGIN=true` and `DEMO_USER_PASSWORD`.
 - Don't commit `frontend/next-env.d.ts` changes that point at `.next/dev/types` — the dev server rewrites it.
 
 ## UI conventions (owner's preference — keep to these)
@@ -54,3 +56,6 @@ The UI was deliberately redesigned to look like a plain trading tool, not a temp
 - Plain copy: short literal headings ("Scenarios", "Positions"), no eyebrow labels, taglines or marketing sentences.
 - **Keep the logo:** the Newsreader serif "3xMarkets" wordmark with the green (#10b981) italic "x" in `components/app-shell.tsx`. The serif is for the logo only.
 - Theme tokens live in `frontend/app/globals.css` and `frontend/tailwind.config.ts`.
+- Market page (`components/market-workbench.tsx`): chart and tabs on the left, position ticket on the right. Every risk figure on the page comes from one `useRiskAssessment` call. Don't draw invented data: if an endpoint doesn't return it, leave it out. Moving over the chart must not change the risk figures.
+- API timestamps have no timezone and are UTC. Parse them with `parseUtc` in `lib/format.ts`, never `new Date(...)`.
+- The chart lets the page scroll: only Ctrl/⌘ + scroll, pinch and sideways movement reach klinecharts.

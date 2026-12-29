@@ -158,3 +158,13 @@ def test_compute_radar_surfaces_open_book_threat(db_session, auth_user, monkeypa
     assert "risk rose" in book[0]["reason"].lower()
     # The book threat supersedes any generic read for that market in opportunities.
     assert all(o["market_code"] != market.code for o in snap["opportunities"])
+
+
+def test_threat_reason_skips_the_shared_calibration_note() -> None:
+    from app.services.radar_service import _default_reason
+
+    note = "Calibration sample is still warming up."
+    problem = "Risk is more than half the position size."
+
+    assert _default_reason({"decision_gate": {"reasons": [note, problem]}}, "threat") == problem
+    assert _default_reason({"decision_gate": {"reasons": [note]}}, "threat") == note

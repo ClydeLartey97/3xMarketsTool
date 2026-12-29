@@ -1,238 +1,120 @@
 "use client";
-
+/** How the three figures are produced, step by step, then every raw input. */
 import { useMemo } from "react";
-import type { ReactNode } from "react";
 
-import type { CoefficientItem, RiskAssessment } from "@/types/domain";
+import type { RiskAssessment } from "@/lib/api";
+import { formatGbp, formatPrice } from "@/lib/format";
+import type { CoefficientItem } from "@/types/domain";
 
-const GROUP_ORDER: { key: string; label: string; tone: string }[] = [
-  { key: "result",       label: "Result",       tone: "text-ink/70" },
-  { key: "forecast",     label: "Forecast",     tone: "text-ink/70" },
-  { key: "realised_vol", label: "Realised vol", tone: "text-ink/70" },
-  { key: "llm",          label: "LLM context",  tone: "text-ink/70" },
-  { key: "fx",           label: "FX",           tone: "text-ink/70" },
-  { key: "position",     label: "Position",     tone: "text-ink/70" },
+const GROUPS: Array<{ key: string; label: string }> = [
+  { key: "result", label: "Result" },
+  { key: "forecast", label: "Forecast" },
+  { key: "realised_vol", label: "Realised volatility" },
+  { key: "llm", label: "News and regime" },
+  { key: "fx", label: "Currency" },
+  { key: "position", label: "Position" },
 ];
 
 function formatValue(value: number, unit: string): string {
   if (!Number.isFinite(value)) return "—";
-  const abs = Math.abs(value);
-  if (unit === "GBP") {
-    if (abs >= 1_000_000) return `£${(value / 1_000_000).toFixed(2)}m`;
-    if (abs >= 10_000) return `£${(value / 1000).toFixed(1)}k`;
-    return `£${value.toFixed(0)}`;
-  }
+  if (unit === "GBP") return formatGbp(value);
   if (unit === "%") return `${value.toFixed(3)}%`;
-  if (unit === "ratio" || unit === "[0,1]" || unit === "[-1,1]" || unit === "x") {
-    return value.toFixed(4);
-  }
-  if (unit === "log-return" || unit === "log-return/hr") {
-    return value.toExponential(3);
-  }
-  if (unit === "count") return value.toFixed(0);
+  if (unit === "count") return value.toLocaleString("en-GB");
   if (unit === "hours") return `${value.toFixed(0)}h`;
-  if (abs >= 1000) return value.toFixed(2);
-  if (abs >= 1) return value.toFixed(4);
-  return value.toFixed(6);
+  if (unit.startsWith("log-return")) return value.toExponential(3);
+  const text = Math.abs(value) >= 100 ? value.toFixed(2) : value.toFixed(4);
+  return unit === "x" ? `${text}×` : text;
 }
 
-export type RiskDecompositionPanelProps = {
-  data: RiskAssessment | null;
-  loading?: boolean;
-};
+export function RiskDecompositionPanel({ data }: { data: RiskAssessment }) {
+  const items = useMemo(() => data.coefficients?.items ?? [], [data]);
+  const value = (key: string) => items.find((item) => item.key === key)?.value ?? null;
+  const price = (amount: number) => formatPrice(amount, data.price_currency);
+  const realisedWeight = value("realised_vol_weight");
 
-export function RiskDecompositionPanel({ data, loading = false }: RiskDecompositionPanelProps) {
-  const grouped = useMemo(() => {
-    if (!data) return new Map<string, CoefficientItem[]>();
-    const out = new Map<string, CoefficientItem[]>();
-    for (const item of data.coefficients?.items ?? []) {
-      const list = out.get(item.group) ?? [];
-      list.push(item);
-      out.set(item.group, list);
-    }
-    return out;
-  }, [data]);
-
-  if (loading) {
-    return (
-      <div className="rounded-2xl border border-seam p-4 text-ink/45">
-        Computing decomposition…
-      </div>
-    );
-  }
-  if (!data) {
-    return (
-      <div className="rounded-2xl border border-seam p-4 text-ink/40">
-        Run a risk assessment to see how every coefficient contributes.
-      </div>
-    );
-  }
-
-  return (
-    <section
-      className="rounded-2xl border border-seam p-4"
-      aria-label="Risk coefficient decomposition"
-    >
-      <header className="sticky-panel-header -mx-4 -mt-4 mb-3 flex items-baseline justify-between gap-2 bg-surface px-4 pb-3 pt-4">
-        <div>
-          <h3 className="text-[13px] font-semibold text-ink">How the numbers are built</h3>
-          <p className="text-[11px] text-ink/45">
-            Every parameter that drives risk · likely · upside, exposed for audit.
-          </p>
-        </div>
-        <span className="eyebrow text-[10px] text-ink/45">
-          n_paths {data.n_paths.toLocaleString()} · metric {data.risk_metric}
-        </span>
-      </header>
-
-      <pre className="mb-4 whitespace-pre-wrap rounded-md bg-ink/[0.04] p-2 font-mono text-[10.5px] leading-snug text-ink/70">
-        {data.coefficients?.equation_summary ?? ""}
-      </pre>
-
-      <div className="grid gap-3 lg:grid-cols-2">
-        {GROUP_ORDER.map(({ key, label, tone }) => {
-          const items = grouped.get(key) ?? [];
-          if (items.length === 0) return null;
-          return (
-            <div key={key} className="rounded-lg border border-seam bg-ink/[0.03] p-2">
-              <h4 className={`mb-1.5 eyebrow text-[10.5px] font-semibold ${tone}`}>
-                {label}
-              </h4>
-              <table className="w-full table-fixed border-separate border-spacing-y-0.5 text-[11px]">
-                <tbody>
-                  {items.map((item) => (
-                    <tr key={item.key} className="text-ink/70">
-                      <td className="w-[55%] cursor-help truncate pr-2 align-top" title={item.description}>
-                        <span className="text-ink">{item.label}</span>
-                      </td>
-                      <td className="w-[28%] truncate text-right font-mono text-ink">
-                        {formatValue(item.value, item.unit)}
-                      </td>
-                      <td className="w-[17%] truncate pl-1 text-right eyebrow text-[9.5px] text-ink/45">
-                        {item.unit}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        })}
-      </div>
-
-      <CalculationWalkthrough data={data} />
-    </section>
-  );
-}
-
-function CalculationWalkthrough({ data }: { data: RiskAssessment }) {
-  const coeffByKey = useMemo(() => {
-    const m: Record<string, number> = {};
-    for (const item of data.coefficients?.items ?? []) {
-      m[item.key] = item.value;
-    }
-    return m;
-  }, [data]);
-
-  const c = (key: string) => coeffByKey[key] ?? null;
-
-  const driftBase = c("drift_hourly_base");
-  const driftAsym = c("asym_drift_per_hour");
-  const driftTotal = c("drift_hourly_total");
-  const wRealised = c("realised_vol_weight");
-  const posNative = data.position_gbp / Math.max(data.fx_to_gbp, 1e-6);
-  const dirSign = data.direction === "short" ? -1 : 1;
+  const steps: Array<{ label: string; rows: Array<[string, string]> }> = [
+    {
+      label: "Start from the price and the forecast",
+      rows: [
+        ["Latest price", price(data.spot_price)],
+        [`Forecast in ${data.horizon_hours}h`, price(data.forecast_price)],
+      ],
+    },
+    {
+      label: "Measure how much the price moves",
+      rows: [
+        ["Hourly volatility", `${data.sigma_hourly_pct.toFixed(2)}%`],
+        [`Over ${data.horizon_hours}h`, `${data.sigma_return_pct.toFixed(1)}%, or ${price(data.sigma_price)}`],
+        ...(realisedWeight !== null
+          ? ([["Weight on recent prices", `${(realisedWeight * 100).toFixed(0)}%`]] as Array<[string, string]>)
+          : []),
+      ],
+    },
+    {
+      label: "Adjust for extreme moves",
+      rows: [["Tail multiplier", `${data.tail_multiplier.toFixed(2)}×`]],
+    },
+    {
+      label: `Simulate ${data.n_paths.toLocaleString("en-GB")} price paths and value the position on each`,
+      rows: [
+        ["Risk: average of the worst 5%", formatGbp(data.risk_gbp)],
+        ["Likely: average of all paths", formatGbp(data.likely_gbp, true)],
+        ["Upside: average of the best 5%", formatGbp(data.upside_gbp, true)],
+      ],
+    },
+  ];
 
   return (
-    <div className="mt-4 rounded-lg border border-seam bg-ink/[0.03] p-3">
-      <h4 className="mb-3 eyebrow text-[10.5px] font-semibold text-ink/50">
-        Step-by-step: how the three numbers are produced
-      </h4>
-      <ol className="space-y-3">
-        <WalkStep n={1} label="Price anchor">
-          <WalkRow k="Spot (P₀)" v={`${data.spot_price.toFixed(2)} ${data.price_currency}/MWh`} />
-          <WalkRow k={`Model forecast (P̂_h) at ${data.horizon_hours}h`} v={`${data.forecast_price.toFixed(2)} ${data.price_currency}/MWh`} />
-        </WalkStep>
-
-        <WalkStep n={2} label="Volatility (σ) blended to your horizon">
-          <WalkRow k="Hourly σ (log-return)" v={`${data.sigma_hourly_pct.toFixed(3)}%`} />
-          <WalkRow k={`Scaled to ${data.horizon_hours}h  →  σ × √h`} v={`${data.sigma_return_pct.toFixed(2)}%`} />
-          <WalkRow k="Blended σ in price units" v={`${data.sigma_price.toFixed(2)} ${data.price_currency}/MWh`} dim />
-          {wRealised !== null && (
-            <WalkRow k="Blend weight (realised vs model)" v={`${(wRealised * 100).toFixed(0)}% realised`} dim />
-          )}
-        </WalkStep>
-
-        <WalkStep n={3} label="Drift (μ) per hour">
-          {driftBase !== null && <WalkRow k="Base drift  =  ln(P̂_h / P₀) ÷ h" v={driftBase.toExponential(3)} />}
-          {driftAsym !== null && <WalkRow k="LLM asymmetry nudge" v={driftAsym.toExponential(3)} dim />}
-          {driftTotal !== null && <WalkRow k="Total μ fed to simulator" v={driftTotal.toExponential(3)} />}
-        </WalkStep>
-
-        <WalkStep n={4} label="LLM tail inflation">
-          <WalkRow k="Tail multiplier" v={`${data.tail_multiplier.toFixed(4)}×`} />
-          <WalkRow
-            k="CVaR formula"
-            v={data.tail_multiplier <= 1.2 ? "Gaussian (normal market)" : "t(5) blend (stressed tails)"}
-            dim
-          />
-        </WalkStep>
-
-        <WalkStep n={5} label={`Monte Carlo — ${data.n_paths.toLocaleString()} simulated price paths`}>
-          <WalkRow k="Process" v="dln(P) = μ dt + σ·tail × dW" mono />
-          <WalkRow k="Position (native)" v={`${posNative.toFixed(0)} ${data.price_currency}`} dim />
-          <WalkRow k="P&L per path" v={`${dirSign > 0 ? "+" : "−"}position × (P_T − P₀)/P₀ × ${data.fx_to_gbp.toFixed(4)} FX`} mono />
-        </WalkStep>
-
-        <WalkStep n={6} label="Read off the simulated P&L distribution">
-          <WalkRow k="Risk  =  avg of worst 5% of paths  (CVaR 95)" v={`£${Math.abs(data.risk_gbp).toFixed(0)}`} tone="dn" />
-          <WalkRow k="Likely  =  mean across all paths" v={`${data.likely_gbp >= 0 ? "+" : ""}£${data.likely_gbp.toFixed(0)}`} tone={data.likely_gbp >= 0 ? "up" : "dn"} />
-          <WalkRow k="Upside  =  avg of best 5% of paths" v={`+£${data.upside_gbp.toFixed(0)}`} tone="up" />
-        </WalkStep>
+    <div className="border border-seam">
+      <ol className="divide-y divide-seam text-[13px]">
+        {steps.map((step, index) => (
+          <li key={step.label} className="grid gap-x-6 gap-y-1.5 px-4 py-3 sm:grid-cols-2">
+            <p>
+              <span className="mr-2 text-ink/60">{index + 1}.</span>
+              {step.label}
+            </p>
+            <dl className="space-y-1">
+              {step.rows.map(([label, text]) => (
+                <div key={label} className="flex justify-between gap-4">
+                  <dt className="text-ink/65">{label}</dt>
+                  <dd className="text-right tabular-nums">{text}</dd>
+                </div>
+              ))}
+            </dl>
+          </li>
+        ))}
       </ol>
+      <details className="border-t border-seam px-4 py-3">
+        <summary className="cursor-pointer text-[13px] text-ink/75 hover:text-ink">
+          All {items.length} inputs and the formula
+        </summary>
+        <p className="mt-3 text-[12px] leading-relaxed text-ink/70">{data.coefficients?.equation_summary}</p>
+        <div className="mt-3 grid gap-x-8 gap-y-4 md:grid-cols-2">
+          {GROUPS.map((group) => {
+            const members = items.filter((item) => item.group === group.key);
+            return members.length > 0 ? <InputGroup key={group.key} label={group.label} items={members} /> : null;
+          })}
+        </div>
+      </details>
     </div>
   );
 }
 
-function WalkStep({ n, label, children }: { n: number; label: string; children: ReactNode }) {
+function InputGroup({ label, items }: { label: string; items: CoefficientItem[] }) {
   return (
-    <li className="flex gap-3">
-      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-ink/10 font-mono text-[9px] text-ink/55">
-        {n}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="mb-1 text-[11px] font-semibold text-ink/90">{label}</div>
-        <div className="space-y-0.5">{children}</div>
-      </div>
-    </li>
-  );
-}
-
-function WalkRow({
-  k,
-  v,
-  dim,
-  mono,
-  tone,
-}: {
-  k: string;
-  v: string;
-  dim?: boolean;
-  mono?: boolean;
-  tone?: "up" | "dn";
-}) {
-  const valueClass =
-    tone === "up"
-      ? "text-price-up"
-      : tone === "dn"
-        ? "text-price-dn"
-        : dim
-          ? "text-ink/45"
-          : "text-ink";
-  return (
-    <div className="flex items-baseline justify-between gap-2 text-[11px]">
-      <span className={dim ? "text-ink/45" : "text-ink/60"}>{k}</span>
-      <span className={`shrink-0 ${mono ? "font-mono" : ""} ${valueClass}`}>{v}</span>
-    </div>
+    <section>
+      <h4 className="border-b border-seam pb-1 text-[12px] font-semibold">{label}</h4>
+      <dl className="mt-1.5 space-y-1.5 text-[12px]">
+        {items.map((item) => (
+          <div key={item.key} className="flex justify-between gap-4">
+            <dt>
+              {item.label}
+              <span className="block text-ink/60">{item.description}</span>
+            </dt>
+            <dd className="shrink-0 text-right tabular-nums">{formatValue(item.value, item.unit)}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }

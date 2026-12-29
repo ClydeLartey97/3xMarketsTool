@@ -175,9 +175,14 @@ def _default_reason(result: dict[str, Any], kind: str) -> str:
     gate = result.get("decision_gate") or {}
     if kind == "opportunity":
         return f"Reward/risk edge {edge:.2f}; gate: {gate.get('action', 'watch')}"
-    reasons = gate.get("reasons") or []
+    reasons = [str(reason) for reason in gate.get("reasons") or []]
+    # Every market shares the calibration note until it has a track record, so
+    # it only explains a threat when nothing else does.
+    specific = [reason for reason in reasons if "alibration" not in reason]
+    if specific:
+        return " ".join(specific[-2:])
     if reasons:
-        return str(reasons[0])
+        return reasons[0]
     return f"Thin or negative edge ({edge:.2f})"
 
 
