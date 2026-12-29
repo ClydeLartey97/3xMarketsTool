@@ -90,6 +90,9 @@ export function PositionTicket({
   const segment = (active: boolean) =>
     `h-full flex-1 text-[13px] tabular-nums ${active ? "bg-ink text-bg" : "text-ink/70 hover:bg-surface hover:text-ink"}`;
 
+  // A run takes a few seconds in production, so say so and dim old figures.
+  const working = !degraded && (loading || (!data && !error));
+
   return (
     <section aria-label="Position" className="divide-y divide-seam border border-seam">
       <div className="space-y-3 px-4 py-3.5">
@@ -199,7 +202,7 @@ export function PositionTicket({
             {RESULTS.map((row) => (
               <div key={row.key} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3">
                 <dt className="text-[13px] text-ink">{row.label}</dt>
-                <dd className={`text-[22px] font-medium leading-tight tabular-nums ${data ? row.tone : "text-ink/50"}`}>
+                <dd className={`text-[22px] font-medium leading-tight tabular-nums ${data ? row.tone : "text-ink/50"} ${loading ? "opacity-50" : ""}`}>
                   {data ? formatGbp(data[row.key], row.signed) : "—"}
                 </dd>
                 <dd className="col-span-2 text-[12px] text-ink/60">{row.note}</dd>
@@ -226,7 +229,7 @@ export function PositionTicket({
           disabled={!data || loading || saving || saved || invalid || degraded}
           className="h-9 w-full rounded bg-ink text-[13px] font-medium text-bg hover:bg-ink/85 disabled:cursor-not-allowed disabled:bg-ink/10 disabled:text-ink/60"
         >
-          {saving ? "Saving…" : saved ? "Saved" : "Save position"}
+          {saving ? "Saving…" : saved ? "Saved" : working ? "Working out risk…" : "Save position"}
         </button>
         <p role="status" className="mt-2 text-[12px] text-ink/60">
           {saveError ? (
