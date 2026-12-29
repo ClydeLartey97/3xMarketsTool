@@ -6,5 +6,6 @@ import type { RiskAssessment } from "@/types/domain";
  */
 export function priceForPnl(data: RiskAssessment, pnlGbp: number): number {
   const sign = data.direction === "short" ? -1 : 1;
-  return data.spot_price * (1 + (sign * pnlGbp) / Math.max(1, data.position_gbp));
+  const reference = data.reference_price ?? data.spot_price;
+  return data.spot_price + (reference * sign * pnlGbp) / Math.max(1, data.position_gbp);
 }

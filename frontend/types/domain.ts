@@ -193,6 +193,8 @@ export type RiskAssessment = {
   horizon_hours: number;
   target_timestamp: string;
   spot_price: number;
+  /** Price the position is sized at. Above spot only when spot is unusually low. */
+  reference_price?: number | null;
   forecast_price: number;
   expected_price: number;
   sigma_price: number;

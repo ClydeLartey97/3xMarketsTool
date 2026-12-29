@@ -49,6 +49,7 @@ from app.schemas.domain import (
 from app.services.auth import audit_user, current_user
 from app.services.audit import list_audit_logs, write_audit_log
 from app.services.decision_diary import create_decision, delete_decision, list_decisions, update_decision
+from app.services.reference_price import reference_price
 from app.services.risk_calibration import log_risk_assessment, risk_calibration_for_market
 from app.services.event_analogues import find_analogues
 from app.services.market_service import (
@@ -285,8 +286,7 @@ def _fallback_risk_assessment(
             )
 
     spot = float(latest_price.price_value) if latest_price else float(forecast.point_estimate if forecast else 1.0)
-    if spot <= 0:
-        spot = max(float(forecast.point_estimate if forecast else 1.0), 1.0)
+    ref_price = reference_price(spot, [float(item.price_value) for item in prices])
     point = float(forecast.point_estimate) if forecast else spot
     target_timestamp = (
         _price_ts(forecast.forecast_for_timestamp)
@@ -319,7 +319,7 @@ def _fallback_risk_assessment(
         sigma_hourly = 0.03
     horizon = max(1, int(payload.horizon_hours))
     sigma_return = max(0.02, min(2.0, sigma_hourly * math.sqrt(horizon)))
-    expected_return = (point - spot) / max(spot, 1e-9)
+    expected_return = (point - spot) / ref_price
     direction_sign = 1.0 if payload.direction == "long" else -1.0
     likely_gbp = direction_sign * float(payload.position_gbp) * expected_return
     pnl_sigma = max(1.0, float(payload.position_gbp) * sigma_return)
@@ -339,9 +339,10 @@ def _fallback_risk_assessment(
         horizon_hours=horizon,
         target_timestamp=target_timestamp,
         spot_price=round(spot, 2),
+        reference_price=round(ref_price, 2),
         forecast_price=round(point, 2),
         expected_price=round(point, 2),
-        sigma_price=round(spot * sigma_return, 2),
+        sigma_price=round(ref_price * sigma_return, 2),
         sigma_hourly_pct=round(sigma_hourly * 100.0, 3),
         expected_return_pct=round(direction_sign * expected_return * 100.0, 3),
         sigma_return_pct=round(sigma_return * 100.0, 3),

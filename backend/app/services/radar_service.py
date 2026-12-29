@@ -180,7 +180,8 @@ def _default_reason(result: dict[str, Any], kind: str) -> str:
     # it only explains a threat when nothing else does.
     specific = [reason for reason in reasons if "alibration" not in reason]
     if specific:
-        return " ".join(specific[-2:])
+        # The gate lists context first and position risk last.
+        return " ".join(dict.fromkeys([specific[0], specific[-1]]))
     if reasons:
         return reasons[0]
     return f"Thin or negative edge ({edge:.2f})"

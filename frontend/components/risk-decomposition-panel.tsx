@@ -31,6 +31,7 @@ export function RiskDecompositionPanel({ data }: { data: RiskAssessment }) {
   const value = (key: string) => items.find((item) => item.key === key)?.value ?? null;
   const price = (amount: number) => formatPrice(amount, data.price_currency);
   const realisedWeight = value("realised_vol_weight");
+  const reference = data.reference_price ?? data.spot_price;
 
   const steps: Array<{ label: string; rows: Array<[string, string]> }> = [
     {
@@ -38,6 +39,9 @@ export function RiskDecompositionPanel({ data }: { data: RiskAssessment }) {
       rows: [
         ["Latest price", price(data.spot_price)],
         [`Forecast in ${data.horizon_hours}h`, price(data.forecast_price)],
+        ...(reference > data.spot_price
+          ? ([["Position sized at, as the price is unusually low", price(reference)]] as Array<[string, string]>)
+          : []),
       ],
     },
     {
@@ -59,7 +63,7 @@ export function RiskDecompositionPanel({ data }: { data: RiskAssessment }) {
       rows: [
         ["Risk: average of the worst 5%", formatGbp(data.risk_gbp)],
         ["Likely: average of all paths", formatGbp(data.likely_gbp, true)],
-        ["Upside: average of the best 5%", formatGbp(data.upside_gbp, true)],
+        ["Upside: beaten by 1 path in 20", formatGbp(data.upside_gbp, true)],
       ],
     },
   ];

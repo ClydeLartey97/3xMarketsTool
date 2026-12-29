@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 from app.models import Event, Forecast, Market, NewsArticle, PricePoint
 from app.services.forecast_service import run_forecast_for_market
 from app.services.fx import fx_to_gbp
+from app.services.reference_price import reference_price
 from app.services.llm_scorer import ScoredArticle, score_news_context
 from app.services.risk_simulator import (
     SimConfig,
@@ -63,7 +64,8 @@ _CVAR95_T5 = 2.73
 _REALISED_VOL_WINDOW = 336
 _RISK_PRICE_HISTORY_LIMIT = 400
 
-# Upper bound on the horizon σ fed to the simulator, as a fraction of spot.
+# Upper bound on the horizon σ fed to the simulator, as a fraction of the
+# reference price.
 # A guard, not a model: beyond this a log-normal path model stops meaning
 # anything for a notional position.
 _MAX_HORIZON_SIGMA = 1.0
@@ -308,6 +310,7 @@ def _build_decision_gate(
     position_gbp: float,
     prob_loss: float,
     tail_multiplier: float,
+    price_unusually_low: bool = False,
 ) -> dict[str, Any]:
     """Model-governance gate for the risk read.
 
@@ -367,6 +370,12 @@ def _build_decision_gate(
         reasons.append("No calibration record is available yet.")
         add_check("Calibration", "warn", "none")
 
+    if price_unusually_low:
+        reasons.append("The price is far below its usual level, so these figures are less certain.")
+        add_check("Price level", "warn", "unusually low")
+    else:
+        add_check("Price level", "pass", "usual range")
+
     if likely_gbp <= 0 or edge <= 0:
         reasons.append("The likely result is a loss.")
         add_check("Edge", "fail", f"{edge:.2f}")
@@ -412,7 +421,13 @@ def _build_decision_gate(
         score = min(score, 49.0)
         action = "block"
         label = "Blocked by model governance"
-    elif score >= 72.0 and likely_gbp > 0 and edge >= 0.25 and prob_loss <= 0.55:
+    elif (
+        score >= 72.0
+        and likely_gbp > 0
+        and edge >= 0.25
+        and prob_loss <= 0.55
+        and not price_unusually_low
+    ):
         action = "clear"
         label = "Clears model-governance gate"
     else:
@@ -496,15 +511,20 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         half_band = max(point - fcst_lower, fcst_upper - point, max(spot * 0.02, 1.0))
         sigma_model = half_band / _Z95
 
-    if spot <= 0:
-        spot = max(point, 1.0)
+    # The simulator draws log returns, which break down as the price nears zero.
+    # Below the reference price, simulate `price + price_shift` instead, so the
+    # path starts at the reference, keeps its full σ in price units and may go
+    # negative. `price_shift` is 0 in the usual range.
+    spot = float(spot)
+    ref_price = reference_price(spot, [float(p.price_value) for p in prices])
+    price_shift = ref_price - spot
 
     # Source 2 — realised σ of h-hour price changes, daily shape removed.
     horizon_h = max(1.0, float(inputs.horizon_hours))
-    sigma_realised_price, n_obs_int = _horizon_sigma_price(prices, inputs.horizon_hours, spot)
+    sigma_realised_price, n_obs_int = _horizon_sigma_price(prices, inputs.horizon_hours, ref_price)
     n_obs = float(n_obs_int)
     # Equivalent hourly σ, for display only.
-    sigma_h = (sigma_realised_price / spot) / np.sqrt(horizon_h)
+    sigma_h = (sigma_realised_price / ref_price) / np.sqrt(horizon_h)
 
     # Sample-size-weighted blend, tail multiplier baked into the simulator
     # call below (not into σ here — keeps the units clean).
@@ -513,19 +533,19 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
 
     # Convert horizon-σ in price units → hourly σ in log-return space, which
     # is what the simulator expects. Capped as a guard.
-    sigma_horizon_rel = min(sigma_price_horizon / spot, _MAX_HORIZON_SIGMA)
+    sigma_horizon_rel = min(sigma_price_horizon / ref_price, _MAX_HORIZON_SIGMA)
     sigma_hourly = sigma_horizon_rel / np.sqrt(horizon_h)
 
     # Drift in log-return space. Forecast point already encodes the model
     # drift; pull (forecast - spot) into a per-hour log return, then add the
     # LLM asymmetry × catalyst nudge.
-    horizon_log_return = float(np.log(max(point, 1e-6) / max(spot, 1e-6)))
+    horizon_log_return = float(np.log(max(point + price_shift, 1e-6) / ref_price))
     drift_hourly_base = horizon_log_return / max(1.0, inputs.horizon_hours)
     asym_drift = 0.05 * sigma_hourly * float(context["asymmetry"]) * float(context["catalyst_severity"])
     drift_hourly = drift_hourly_base + asym_drift
     if "sigma_hourly" in overrides:
         sigma_hourly = max(0.0, float(overrides["sigma_hourly"]))
-        sigma_price_horizon = sigma_hourly * np.sqrt(max(1.0, inputs.horizon_hours)) * spot
+        sigma_price_horizon = sigma_hourly * np.sqrt(max(1.0, inputs.horizon_hours)) * ref_price
         asym_drift = 0.05 * sigma_hourly * float(context["asymmetry"]) * float(context["catalyst_severity"])
         drift_hourly = drift_hourly_base + asym_drift
     if "drift_hourly" in overrides:
@@ -585,7 +605,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     base_cfg = SimConfig(
         n_paths=int(inputs.n_paths),
         horizon_hours=int(inputs.horizon_hours),
-        spot=float(spot),
+        spot=ref_price,
         sigma_hourly=float(sigma_hourly),
         drift_hourly=float(drift_hourly_sim),
         tail_multiplier=float(context["tail_multiplier"]),
@@ -619,10 +639,9 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         if not paired_prices:
             raise ValueError(f"no prices for basis market {paired.code}")
         paired_spot = float(paired_prices[-1].price_value)
-        if paired_spot <= 0:
-            paired_spot = max(float(paired_prices[-1].price_value), 1.0)
-        paired_sigma_price, _ = _horizon_sigma_price(paired_prices, inputs.horizon_hours, paired_spot)
-        paired_sigma_h = min(paired_sigma_price / paired_spot, _MAX_HORIZON_SIGMA) / np.sqrt(
+        paired_ref = reference_price(paired_spot, [float(p.price_value) for p in paired_prices])
+        paired_sigma_price, _ = _horizon_sigma_price(paired_prices, inputs.horizon_hours, paired_ref)
+        paired_sigma_h = min(paired_sigma_price / paired_ref, _MAX_HORIZON_SIGMA) / np.sqrt(
             max(1.0, float(inputs.horizon_hours))
         )
         paired_currency = (getattr(paired_prices[-1], "currency", None)) or "USD"
@@ -637,7 +656,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         paired_cfg = SimConfig(
             n_paths=int(inputs.n_paths),
             horizon_hours=int(inputs.horizon_hours),
-            spot=float(paired_spot),
+            spot=paired_ref,
             sigma_hourly=float(paired_sigma_h),
             # No forecast → mean-flat is the honest baseline.
             drift_hourly=_convexity_drift(paired_sigma_h, float(context["tail_multiplier"])),
@@ -662,7 +681,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         z_paired = (paired_term_returns - paired_mu) / paired_sd
         z_correlated = rho * z_primary + np.sqrt(max(0.0, 1.0 - rho * rho)) * z_paired
         paired_term_returns_correlated = paired_mu + paired_sd * z_correlated
-        paired_terminal = paired_spot * (1.0 + paired_term_returns_correlated)
+        paired_terminal = paired_ref * (1.0 + paired_term_returns_correlated)
 
         # Spread P&L: long spread = primary leg long, paired leg short.
         # `basis_direction` flips this. Position notional is the primary
@@ -674,7 +693,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
             )
             paired_position_native = position_native  # 1:1 MWh hedge
             paired_pnl_native = -direction_sign * paired_position_native * (
-                paired_terminal - paired_spot
+                paired_terminal - paired_ref
             )
             primary_pnl_gbp = primary_pnl_native * fx
             paired_pnl_gbp = paired_pnl_native * paired_fx
@@ -684,8 +703,8 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
             ) / np.where(base_result.paths[:, 0] == 0, 1.0, base_result.paths[:, 0])
             paired_position_native = (inputs.position_gbp / max(paired_fx, 1e-6)) * hedge_ratio
             paired_pnl_native = -direction_sign * paired_position_native * (
-                paired_terminal - paired_spot
-            ) / max(paired_spot, 1e-9)
+                paired_terminal - paired_ref
+            ) / paired_ref
             primary_pnl_gbp = primary_pnl_native * fx
             paired_pnl_gbp = paired_pnl_native * paired_fx
 
@@ -733,7 +752,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     scenario_outcomes: list[dict[str, Any]] = []
     for index, spec in enumerate(inputs.scenarios or []):
         scenario = _resolve_scenario(spec)
-        shocked_spot = max(1e-6, spot * (1.0 + scenario.spot_shock_pct))
+        shocked_spot = max(1e-6, ref_price * (1.0 + scenario.spot_shock_pct))
         scen_cfg = SimConfig(
             n_paths=int(inputs.n_paths),
             horizon_hours=int(inputs.horizon_hours),
@@ -772,8 +791,8 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     confidence = float(context["confidence"]) * float(model_metrics.get("directional_accuracy", 0.5) or 0.5)
     confidence = max(0.05, min(0.95, confidence))
 
-    expected_price = float(np.mean(base_result.terminal_prices))
-    expected_return_pct = direction_sign * (expected_price - spot) / spot
+    expected_price = float(np.mean(base_result.terminal_prices)) - price_shift
+    expected_return_pct = direction_sign * (expected_price - spot) / ref_price
     sigma_return_pct = sigma_hourly * np.sqrt(max(1.0, inputs.horizon_hours))
     data_status = str((market.metadata_json or {}).get("data_status", "ready"))
     try:
@@ -793,6 +812,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         position_gbp=inputs.position_gbp,
         prob_loss=prob_loss,
         tail_multiplier=float(context["tail_multiplier"]),
+        price_unusually_low=price_shift > 0,
     )
 
     # ── Coefficient breakdown ───────────────────────────────────────────────
@@ -802,13 +822,16 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         # Forecast group
         {"key": "spot_price", "label": "Spot price (P₀)", "value": round(spot, 4),
          "unit": price_currency + "/MWh", "group": "forecast",
-         "description": "Last observed market price; the simulator's t=0 anchor."},
+         "description": "Last observed market price."},
+        {"key": "reference_price", "label": "Reference price", "value": round(ref_price, 4),
+         "unit": price_currency + "/MWh", "group": "forecast",
+         "description": "Price the position is sized at: the spot price, but never below half the two-week median."},
         {"key": "forecast_price", "label": "Forecast point (P̂_h)", "value": round(point, 4),
          "unit": price_currency + "/MWh", "group": "forecast",
          "description": "Model point estimate at the chosen horizon."},
         {"key": "horizon_log_return", "label": "Forecast-implied log return", "value": round(horizon_log_return, 6),
          "unit": "log-return", "group": "forecast",
-         "description": "ln(P̂_h / P₀). Drives base drift."},
+         "description": "ln((P̂_h − P₀ + ref) / ref). Drives base drift; ref is the reference price."},
         {"key": "drift_hourly_base", "label": "Base hourly drift (μ_base)", "value": round(drift_hourly_base, 6),
          "unit": "log-return/hr", "group": "forecast",
          "description": "Log-return per hour from the forecast point alone."},
@@ -825,7 +848,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         # Realised volatility group
         {"key": "sigma_hourly_realised", "label": "Realised hourly σ", "value": round(float(sigma_h), 6),
          "unit": "log-return/hr", "group": "realised_vol",
-         "description": "Realised σ at horizon ÷ spot ÷ √h. Shown for comparison only."},
+         "description": "Realised σ at horizon ÷ reference price ÷ √h. Shown for comparison only."},
         {"key": "sigma_realised_horizon_price", "label": "Realised σ at horizon (price)", "value": round(float(sigma_realised_price), 4),
          "unit": price_currency + "/MWh", "group": "realised_vol",
          "description": "Robust σ of h-hour price changes after removing the daily hour-of-day shape."},
@@ -906,7 +929,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
          "description": "Pre-tail-multiplier σ; the simulator inflates by the tail multiplier internally."},
         {"key": "sigma_horizon_pct", "label": "σ over horizon (%)", "value": round(float(sigma_return_pct * 100), 4),
          "unit": "%", "group": "result",
-         "description": "σ scaled to the full horizon, expressed as % of spot."},
+         "description": "σ scaled to the full horizon, expressed as % of the reference price."},
         {"key": "expected_return_pct", "label": "Expected return (%)", "value": round(float(expected_return_pct * 100), 4),
          "unit": "%", "group": "result",
          "description": "Empirical mean return of the simulated paths."},
@@ -949,7 +972,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     if inputs.path_sample_size:
         sample_size = min(max(1, int(inputs.path_sample_size)), base_result.paths.shape[0])
         sample_indices = np.linspace(0, base_result.paths.shape[0] - 1, sample_size, dtype=int)
-        sampled_paths = np.round(base_result.paths[sample_indices], 4).tolist()
+        sampled_paths = np.round(base_result.paths[sample_indices] - price_shift, 4).tolist()
 
     return {
         "market_code": market.code,
@@ -960,6 +983,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         "horizon_hours": inputs.horizon_hours,
         "target_timestamp": chosen.forecast_for_timestamp,
         "spot_price": round(spot, 2),
+        "reference_price": round(ref_price, 2),
         "forecast_price": round(point, 2),
         "expected_price": round(expected_price, 2),
         "sigma_price": round(sigma_price_horizon, 2),

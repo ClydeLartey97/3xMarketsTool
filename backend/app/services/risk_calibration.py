@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Market, PricePoint, RiskAssessmentLog
+from app.services.reference_price import reference_price_at
 
 CLAIMED_BREACH_RATE = 0.05
 
@@ -109,16 +110,22 @@ def fill_matured_risk_assessment_logs(
         db.scalars(stmt).all()
     )
     updated = 0
+    references: dict[int, float] = {}  # by starting price row; many reads share an hour
     for row in rows:
         maturity = _as_utc(row.timestamp) + timedelta(hours=row.horizon_hours)
         if maturity > now_utc:
             continue
         start_price = _price_at_or_before(db, row.market_id, _as_utc(row.timestamp))
         end_price = _price_at_or_after(db, row.market_id, maturity)
-        if not start_price or not end_price or start_price.price_value == 0:
+        if not start_price or not end_price:
             continue
         direction_sign = 1.0 if row.direction == "long" else -1.0
-        realized = direction_sign * row.position_gbp * (end_price.price_value - start_price.price_value) / abs(start_price.price_value)
+        reference = references.get(start_price.id)
+        if reference is None:
+            reference = references[start_price.id] = reference_price_at(
+                db, row.market_id, start_price.price_value, start_price.timestamp
+            )
+        realized = direction_sign * row.position_gbp * (end_price.price_value - start_price.price_value) / reference
         row.realized_pnl_gbp = round(float(realized), 2)
         updated += 1
     if updated:

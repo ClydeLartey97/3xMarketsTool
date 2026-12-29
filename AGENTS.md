@@ -27,7 +27,8 @@ electricity markets. FastAPI backend (`backend/`) + Next.js 16 frontend
 ### Risk engine notes
 
 - Realised σ is measured on h-hour price changes after removing the hour-of-day shape (`_realised_sigma_price` in `risk_engine.py`). Don't go back to scaling hourly log returns by √h: it reads the daily shape as risk and gave 150%+ σ on low-priced markets.
-- Drift fed to the simulator includes a −½σ² convexity term so the *mean* simulated price lands on the forecast. Horizon σ is capped at 100% of spot.
+- Drift fed to the simulator includes a −½σ² convexity term so the *mean* simulated price lands on the forecast. Horizon σ is capped at 100% of the reference price.
+- £ positions are sized at `reference_price` (`app/services/reference_price.py`): the spot price, but never below half the two-week median. Dividing by a near-zero spot turned £100k into a £1.2m "gain". Anything that turns a price move into £ must use it, including realised P&L, and the frontend must use `priceForPnl`. When it applies, the gate can't clear.
 - The forecast cache is process-wide; cached rows are re-loaded into the caller's session (`_reattach_forecasts`). A "not bound to a Session" error there sends the risk endpoint to `_fallback_risk_assessment` silently — check the logs for "risk assessment fallback".
 
 ### Debugging "Couldn't load markets" on the live site

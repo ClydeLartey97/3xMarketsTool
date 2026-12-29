@@ -326,6 +326,8 @@ class RiskAssessmentResponse(BaseModel):
     horizon_hours: int
     target_timestamp: datetime
     spot_price: float
+    # What the £ position is sized at; above spot only when spot is unusually low.
+    reference_price: Optional[float] = None
     forecast_price: float
     expected_price: float
     sigma_price: float

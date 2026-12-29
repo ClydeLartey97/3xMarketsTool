@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
 from app.models import Market, PricePoint
+from app.services.reference_price import reference_price_at
 from app.services.risk_engine import RiskInputs, assess_risk
 
 
@@ -34,9 +35,10 @@ def kupiec_pof_p_value(breach_count: int, sample_count: int, claimed_probability
     return float(math.erfc(math.sqrt(lr_uc / 2.0)))
 
 
-def _realized_pnl_gbp(current_price: float, next_price: float, position_gbp: float, direction: str) -> float:
+def _realized_pnl_gbp(
+    current_price: float, next_price: float, position_gbp: float, direction: str, reference: float
+) -> float:
     direction_sign = 1.0 if direction.lower() == "long" else -1.0
-    reference = max(abs(float(current_price)), 1.0)
     return direction_sign * float(position_gbp) * ((float(next_price) - float(current_price)) / reference)
 
 
@@ -175,6 +177,7 @@ def run_risk_ablation(
                     nxt.price_value,
                     float(position_gbp),
                     direction,
+                    reference_price_at(db, market.id, current.price_value, current.timestamp),
                 ),
                 "risk_gbp_with_llm": float(with_llm["risk_gbp"]),
                 "risk_gbp_without_llm": float(without_llm["risk_gbp"]),
