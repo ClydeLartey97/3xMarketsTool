@@ -63,7 +63,7 @@ export function RiskDecompositionPanel({ data }: { data: RiskAssessment }) {
       rows: [
         ["Risk: average of the worst 5%", formatGbp(data.risk_gbp)],
         ["Likely: average of all paths", formatGbp(data.likely_gbp, true)],
-        ["Upside: beaten by 1 path in 20", formatGbp(data.upside_gbp, true)],
+        ["Upside: only 1 path in 20 does better", formatGbp(data.upside_gbp, true)],
       ],
     },
   ];

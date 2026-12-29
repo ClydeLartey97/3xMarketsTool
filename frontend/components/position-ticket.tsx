@@ -28,7 +28,7 @@ function parsePosition(text: string): number | null {
 const RESULTS = [
   { key: "risk_gbp", label: "Risk", note: "Average loss in the worst 5% of paths", tone: "text-price-dn", signed: false },
   { key: "likely_gbp", label: "Likely", note: "Average across all paths", tone: "text-ink", signed: true },
-  { key: "upside_gbp", label: "Upside", note: "Average gain in the best 5% of paths", tone: "text-price-up", signed: true },
+  { key: "upside_gbp", label: "Upside", note: "Only 1 path in 20 does better", tone: "text-price-up", signed: true },
 ] as const;
 
 const GATE: Record<string, { label: string; tone: string }> = {
