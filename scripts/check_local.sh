@@ -15,8 +15,6 @@ if [ ! -x backend/.venv/bin/python ] || [ ! -x frontend/node_modules/.bin/eslint
 fi
 
 DATABASE_URL="$LOCAL_DATABASE_URL" \
-DEMO_MODE=true \
-EIA_API_KEY= \
 RATE_LIMIT_ENABLED=false \
 PYTHONPYCACHEPREFIX="$PYTHON_CACHE_DIR" \
 PYTHONPATH=backend \
@@ -31,8 +29,6 @@ PYTHONPATH=backend \
     backend/app/ingestion/real_data.py
 
 DATABASE_URL="$LOCAL_DATABASE_URL" \
-DEMO_MODE=true \
-EIA_API_KEY= \
 RATE_LIMIT_ENABLED=false \
 PYTHONPYCACHEPREFIX="$PYTHON_CACHE_DIR" \
 PYTHONPATH=backend \

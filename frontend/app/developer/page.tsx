@@ -17,12 +17,17 @@ const ENDPOINTS = [
 ];
 
 const SOURCES: Array<[string, string]> = [
-  ["EIA API v2", "US demand and wind/solar generation (ERCO, PJM, NYIS, ISNE)"],
-  ["Open-Meteo", "Temperature, wind and solar irradiance"],
-  ["ELEXON BMRS", "GB spot prices (Market Index Data)"],
-  ["NG=F", "Henry Hub gas futures, for US merit order"],
-  ["TTF=F", "TTF gas futures, for EU and Nordic markets"],
-  ["RSS", "Six energy news feeds"],
+  ["Elexon BMRS", "Great Britain: market index prices, demand and wind"],
+  ["PV_Live", "Great Britain: solar, estimated by Sheffield Solar"],
+  ["SMARD.de", "Germany: day-ahead prices, demand, wind and solar. France: day-ahead prices"],
+  ["RTE", "France: demand, wind and solar"],
+  ["elprisetjustnu.se", "Sweden SE3: day-ahead prices"],
+  ["eSett", "Sweden SE3: demand, wind and solar"],
+  ["NYISO", "New York City: real-time prices, demand and wind"],
+  ["Open-Meteo", "Temperature, wind speed and rain"],
+  ["ECB", "Daily exchange rates to GBP"],
+  ["RSS", "Energy news feeds"],
+  ["None yet", "ERCOT, PJM and ISO-NE have no price feed, so they show no figures"],
 ];
 
 export const metadata = { title: "API" };
@@ -67,7 +72,7 @@ export default function DeveloperPage() {
           <dl className="space-y-1 text-[13px]">
             {SOURCES.map(([source, detail]) => (
               <div key={source} className="flex gap-3">
-                <dt className="w-28 shrink-0 font-mono text-[12px] text-ink/70">{source}</dt>
+                <dt className="w-36 shrink-0 font-mono text-[12px] text-ink/70">{source}</dt>
                 <dd className="text-ink/60">{detail}</dd>
               </div>
             ))}

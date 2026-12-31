@@ -6,8 +6,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Global",
         "coverage": ["global_power", "europe_power", "us_power"],
-        "credibility_rating": 98,
-        "credibility_label": "Tier 1 wire",
         "notes": "Global wire with strong market coverage and fast operational reporting.",
     },
     {
@@ -17,8 +15,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Global",
         "coverage": ["global_power", "commodities", "europe_power"],
-        "credibility_rating": 96,
-        "credibility_label": "Tier 1 financial",
         "notes": "Institutional-grade markets coverage with strong commodities context.",
     },
     {
@@ -28,8 +24,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United Kingdom",
         "coverage": ["global_power", "europe_power", "policy"],
-        "credibility_rating": 95,
-        "credibility_label": "Tier 1 financial",
         "notes": "Trusted macro, power, and policy analysis for institutional readers.",
     },
     {
@@ -39,8 +33,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Global",
         "coverage": ["us_power", "europe_power", "commodities"],
-        "credibility_rating": 95,
-        "credibility_label": "Tier 1 specialist",
         "notes": "Deep power-market reporting with pricing and market structure context.",
     },
     {
@@ -50,8 +42,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Global",
         "coverage": ["europe_power", "gas", "commodities"],
-        "credibility_rating": 93,
-        "credibility_label": "Tier 1 specialist",
         "notes": "Respected specialist source across European power, gas, and trading desks.",
     },
     {
@@ -61,8 +51,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Global",
         "coverage": ["us_power", "europe_power", "commodities"],
-        "credibility_rating": 93,
-        "credibility_label": "Tier 1 specialist",
         "notes": "Widely used in commodities markets for pricing and sector intelligence.",
     },
     {
@@ -72,8 +60,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Europe",
         "coverage": ["europe_power", "power_trading"],
-        "credibility_rating": 92,
-        "credibility_label": "Tier 1 specialist",
         "notes": "European power-market specialist used by many traders and analysts.",
     },
     {
@@ -83,8 +69,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["us_power", "grid", "policy"],
-        "credibility_rating": 88,
-        "credibility_label": "Tier 2 specialist",
         "notes": "Strong grid and utility reporting with high signal for market structure changes.",
     },
     {
@@ -94,8 +78,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["generation", "grid", "us_power"],
-        "credibility_rating": 88,
-        "credibility_label": "Tier 2 specialist",
         "notes": "Long-running power industry publication focused on operations and generation.",
     },
     {
@@ -105,8 +87,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["grid", "renewables", "policy"],
-        "credibility_rating": 86,
-        "credibility_label": "Tier 2 specialist",
         "notes": "High-quality clean-energy and grid reporting, useful for transition-linked signals.",
     },
     {
@@ -116,8 +96,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["pjm", "isone", "nyiso", "policy"],
-        "credibility_rating": 90,
-        "credibility_label": "Tier 1 niche",
         "notes": "Important niche source for U.S. ISO/RTO governance and market rule changes.",
     },
     {
@@ -127,8 +105,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["energy_policy", "us_power", "regulation"],
-        "credibility_rating": 89,
-        "credibility_label": "Tier 2 specialist",
         "notes": "Useful for U.S. policy and regulatory moves that affect power markets.",
     },
     {
@@ -138,8 +114,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["pjm", "operator"],
-        "credibility_rating": 99,
-        "credibility_label": "Official operator",
         "notes": "Primary source for PJM operations, notices, and market communications.",
     },
     {
@@ -149,8 +123,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["nyiso", "operator"],
-        "credibility_rating": 99,
-        "credibility_label": "Official operator",
         "notes": "Primary source for NYISO market and operational announcements.",
     },
     {
@@ -160,8 +132,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["isone", "operator"],
-        "credibility_rating": 99,
-        "credibility_label": "Official operator",
         "notes": "Primary source for ISO-NE market operations and system conditions.",
     },
     {
@@ -171,8 +141,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United States",
         "coverage": ["ercot", "operator"],
-        "credibility_rating": 99,
-        "credibility_label": "Official operator",
         "notes": "Primary ERCOT operating and market notice source.",
     },
     {
@@ -182,8 +150,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United Kingdom",
         "coverage": ["uk_power", "operator"],
-        "credibility_rating": 99,
-        "credibility_label": "Official operator",
         "notes": "Primary UK system-operator source for balancing and operational updates.",
     },
     {
@@ -193,8 +159,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Europe",
         "coverage": ["europe_power", "exchange"],
-        "credibility_rating": 97,
-        "credibility_label": "Official exchange",
         "notes": "Primary European power exchange source for market design and exchange updates.",
     },
     {
@@ -204,8 +168,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Nordics",
         "coverage": ["nordics", "exchange"],
-        "credibility_rating": 97,
-        "credibility_label": "Official exchange",
         "notes": "Primary Nordic power exchange source with market rule and operational signals.",
     },
     {
@@ -215,8 +177,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Germany",
         "coverage": ["europe_power", "exchange"],
-        "credibility_rating": 97,
-        "credibility_label": "Official exchange",
         "notes": "Important exchange-level source for European power and derivatives developments.",
     },
     {
@@ -226,8 +186,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Europe",
         "coverage": ["europe_power", "grid", "cross_border"],
-        "credibility_rating": 98,
-        "credibility_label": "Official grid network",
         "notes": "Pan-European transmission and cross-border coordination source.",
     },
     {
@@ -237,8 +195,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Europe",
         "coverage": ["europe_power", "regulation"],
-        "credibility_rating": 98,
-        "credibility_label": "Official regulator",
         "notes": "Primary EU regulator source for market oversight and regulatory changes.",
     },
     {
@@ -248,8 +204,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "United Kingdom",
         "coverage": ["uk_power", "regulation"],
-        "credibility_rating": 98,
-        "credibility_label": "Official regulator",
         "notes": "Primary UK energy regulator source.",
     },
     {
@@ -259,8 +213,6 @@ NEWS_SOURCES = [
         "language": "fr",
         "country": "France",
         "coverage": ["france_power", "operator", "cross_border"],
-        "credibility_rating": 98,
-        "credibility_label": "Official operator",
         "notes": "Primary French grid operator source. Non-English items should be translated in-product.",
     },
     {
@@ -270,8 +222,6 @@ NEWS_SOURCES = [
         "language": "de",
         "country": "Germany",
         "coverage": ["germany_power", "regulation"],
-        "credibility_rating": 98,
-        "credibility_label": "Official regulator",
         "notes": "Primary German regulator source. Non-English items should be translated in-product.",
     },
     {
@@ -281,8 +231,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Belgium",
         "coverage": ["belgium_power", "operator", "cross_border"],
-        "credibility_rating": 97,
-        "credibility_label": "Official operator",
         "notes": "Belgian TSO source useful for continental cross-border and adequacy signals.",
     },
     {
@@ -292,8 +240,6 @@ NEWS_SOURCES = [
         "language": "en",
         "country": "Italy",
         "coverage": ["italy_power", "operator"],
-        "credibility_rating": 97,
-        "credibility_label": "Official operator",
         "notes": "Italian TSO source with grid and adequacy updates.",
     },
     {
@@ -303,8 +249,6 @@ NEWS_SOURCES = [
         "language": "es",
         "country": "Spain",
         "coverage": ["spain_power", "operator"],
-        "credibility_rating": 97,
-        "credibility_label": "Official operator",
         "notes": "Spanish system operator source. Non-English items should be translated in-product.",
     },
 ]

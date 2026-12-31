@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.session import SessionLocal
+from app.ingestion.provenance import real_prices
 from app.models import Market, PricePoint
 from app.services.reference_price import reference_price_at
 from app.services.risk_engine import RiskInputs, assess_risk
@@ -51,10 +52,10 @@ def summarize_ablation_rows(
     sample_count = len(rows)
     if sample_count == 0:
         return {
-            "breach_rate_with_llm": 0.0,
-            "breach_rate_without_llm": 0.0,
-            "kupiec_p_value_with_llm": 1.0,
-            "kupiec_p_value_without_llm": 1.0,
+            "breach_rate_with_llm": None,
+            "breach_rate_without_llm": None,
+            "kupiec_p_value_with_llm": None,
+            "kupiec_p_value_without_llm": None,
             "sample_count": 0,
             "per_regime": {},
         }
@@ -127,7 +128,7 @@ def run_risk_ablation(
     prices = list(
         db.scalars(
             select(PricePoint)
-            .where(PricePoint.market_id == market.id, PricePoint.timestamp >= since)
+            .where(PricePoint.market_id == market.id, real_prices(), PricePoint.timestamp >= since)
             .order_by(PricePoint.timestamp.asc())
         ).all()
     )

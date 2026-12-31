@@ -17,7 +17,7 @@
       "runtimeExecutable": "bash",
       "runtimeArgs": [
         "-c",
-        "cd '/Users/clydelartey/Documents/Code/Market Speculation' && DEMO_MODE=true EIA_API_KEY= RATE_LIMIT_ENABLED=false DATABASE_URL='sqlite:////Users/clydelartey/Documents/Code/Market Speculation/threex.db' PYTHONPATH=backend backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+        "cd '/Users/clydelartey/Documents/Code/Market Speculation' && RATE_LIMIT_ENABLED=false DATABASE_URL='sqlite:////Users/clydelartey/Documents/Code/Market Speculation/threex.db' PYTHONPATH=backend backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
       ],
       "port": 8000
     },

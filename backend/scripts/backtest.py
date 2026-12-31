@@ -13,7 +13,6 @@ import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pandas as pd
 from sqlalchemy import select
 
 from app.db.schema import require_database_schema
@@ -22,8 +21,9 @@ from app.forecasting.backtest import (
     build_feature_frame_from_db,
     walk_forward_backtest,
 )
-from app.models import DemandPoint, Event, Market, PricePoint, WeatherPoint
-from app.services.event_service import events_as_feature_frame
+from app.ingestion.provenance import real_demand, real_prices, real_weather
+from app.models import DemandPoint, Market, PricePoint, WeatherPoint
+from app.services.backtest_reports import REAL_DATA_KEY
 
 
 REPORTS_DIR = Path(__file__).resolve().parents[1] / "reports"
@@ -33,32 +33,25 @@ def _load_for_market(db, market: Market, since: datetime):
     prices = list(
         db.scalars(
             select(PricePoint)
-            .where(PricePoint.market_id == market.id, PricePoint.timestamp >= since)
+            .where(PricePoint.market_id == market.id, real_prices(), PricePoint.timestamp >= since)
             .order_by(PricePoint.timestamp.asc())
         ).all()
     )
     weather = list(
         db.scalars(
             select(WeatherPoint)
-            .where(WeatherPoint.market_id == market.id, WeatherPoint.timestamp >= since)
+            .where(WeatherPoint.market_id == market.id, real_weather(), WeatherPoint.timestamp >= since)
             .order_by(WeatherPoint.timestamp.asc())
         ).all()
     )
     demand = list(
         db.scalars(
             select(DemandPoint)
-            .where(DemandPoint.market_id == market.id, DemandPoint.timestamp >= since)
+            .where(DemandPoint.market_id == market.id, real_demand(), DemandPoint.timestamp >= since)
             .order_by(DemandPoint.timestamp.asc())
         ).all()
     )
-    events = list(
-        db.scalars(
-            select(Event)
-            .where(Event.market_id == market.id)
-            .order_by(Event.created_at.asc())
-        ).all()
-    )
-    return prices, weather, demand, events
+    return prices, weather, demand
 
 
 def run_backtest_reports(
@@ -82,13 +75,12 @@ def run_backtest_reports(
         if markets:
             market_rows = [m for m in market_rows if m.code in set(markets)]
         for market in market_rows:
-            prices, weather, demand, events = _load_for_market(db, market, since)
+            prices, weather, demand = _load_for_market(db, market, since)
             if len(prices) < 24 * (train_days + test_days):
                 print(f"{market.code}: not enough history ({len(prices)}h); skipping")
                 continue
-            events_frame = pd.DataFrame(events_as_feature_frame(events))
             feature_frame = build_feature_frame_from_db(
-                prices=prices, weather=weather, demand=demand, events_frame=events_frame,
+                prices=prices, weather=weather, demand=demand,
             )
             result = walk_forward_backtest(
                 feature_frame,
@@ -105,6 +97,9 @@ def run_backtest_reports(
                 "market_name": market.name,
                 "generated_at": datetime.now(timezone.utc).isoformat(),
                 "lookback_days": lookback_days,
+                REAL_DATA_KEY: sorted({point.source for point in prices}),
+                # Each hour is predicted from the real hour before it.
+                "scored_hours_ahead": 1,
                 **result.to_dict(),
             }
             out_path.write_text(json.dumps(payload, indent=2))

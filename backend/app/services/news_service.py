@@ -6,6 +6,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.core.news_sources import NEWS_SOURCES, NEWS_SOURCE_MAP
+from app.ingestion.provenance import real_articles
 from app.models import Event, Market, NewsArticle
 from app.schemas.domain import NewsArticleRead, NewsSourceRead
 
@@ -16,7 +17,7 @@ def list_news_sources() -> list[NewsSourceRead]:
 
 def list_news_articles(db: Session, market_id: int | None = None, hours: int = 720, limit: int = 20) -> list[NewsArticleRead]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
-    stmt = select(NewsArticle).where(NewsArticle.published_at >= since).order_by(desc(NewsArticle.published_at)).limit(limit * 3)
+    stmt = select(NewsArticle).where(NewsArticle.published_at >= since, real_articles()).order_by(desc(NewsArticle.published_at)).limit(limit * 3)
     articles = list(db.scalars(stmt).all())
     if not articles:
         return []
@@ -62,8 +63,6 @@ def list_news_articles(db: Session, market_id: int | None = None, hours: int = 7
             source_url=article.source_url,
             source_language=raw.get("original_language") or (source_meta["language"] if source_meta else "en"),
             is_auto_translated=bool(raw.get("translated_title") or raw.get("translated_summary")),
-            credibility_rating=float(raw.get("credibility_rating") or (source_meta["credibility_rating"] if source_meta else 82)),
-            credibility_label=raw.get("credibility_label") or (source_meta["credibility_label"] if source_meta else "Curated"),
             published_at=article.published_at,
             event_type=event.event_type if event else None,
             price_direction=event.price_direction if event else None,

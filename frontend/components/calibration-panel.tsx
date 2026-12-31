@@ -10,6 +10,7 @@ import { formatPercent } from "@/lib/format";
 const MIN_SAMPLES = 10;
 
 const VERDICT: Record<RiskCalibration["calibration_status"], { text: string; tone: string }> = {
+  collecting: { text: "Not enough results yet to judge.", tone: "text-ink/70" },
   honest: { text: "Risk figures here have matched outcomes.", tone: "text-price-up" },
   understating: { text: "Losses have been worse than the Risk figure suggested.", tone: "text-price-dn" },
   overstating: { text: "Losses have been smaller than the Risk figure suggested.", tone: "text-price-warn" },

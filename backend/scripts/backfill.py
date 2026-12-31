@@ -4,7 +4,6 @@ import argparse
 
 from sqlalchemy import select
 
-from app.core.config import get_settings
 from app.db.schema import require_database_schema
 from app.db.session import SessionLocal, engine
 from app.ingestion.real_data import backfill_market
@@ -17,7 +16,6 @@ def main() -> None:
     parser.add_argument("--market", action="append", dest="markets", help="Market code to backfill. Repeatable.")
     args = parser.parse_args()
 
-    settings = get_settings()
     require_database_schema(engine)
     with SessionLocal() as db:
         if args.markets:
@@ -30,14 +28,12 @@ def main() -> None:
                 market_code,
                 lookback_days=args.lookback_days,
                 db=db,
-                eia_api_key=settings.eia_api_key,
             )
             db.commit()
             print(
                 f"{summary['market']}: inserted={summary['inserted']} "
                 f"price_points={summary['price_points_after']} "
-                f"real_price_points={summary['real_price_points_after']} "
-                f"sources={summary['sources']}"
+                f"source={summary['source']}"
             )
 
 

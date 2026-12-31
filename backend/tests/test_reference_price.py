@@ -8,9 +8,7 @@ import numpy as np
 import pytest
 from sqlalchemy import delete, select
 
-from app.api.routes import _fallback_risk_assessment
 from app.models import Market, PricePoint, RiskAssessmentLog
-from app.schemas.domain import RiskAssessmentRequest
 from app.services import risk_engine
 from app.services.reference_price import reference_price
 from app.services.risk_calibration import fill_matured_risk_assessment_logs
@@ -168,15 +166,3 @@ def test_realised_pnl_uses_the_same_reference(db_session) -> None:
     fill_matured_risk_assessment_logs(db_session, market_id=market.id)
     db_session.refresh(row)
     assert row.realized_pnl_gbp == pytest.approx(POSITION * 20.0 / 8.0, rel=0.1)
-
-
-def test_fallback_read_uses_the_same_reference(db_session) -> None:
-    _set_prices(db_session, last=-2.0)
-    payload = RiskAssessmentRequest(
-        market_code=CODE, position_gbp=POSITION, horizon_hours=24, direction="long"
-    )
-    result = _fallback_risk_assessment(db_session, payload, reason="test")
-    assert result.spot_price == -2.0
-    assert result.reference_price == pytest.approx(8.0, rel=0.1)
-    move = (result.forecast_price - result.spot_price) / result.reference_price
-    assert result.likely_gbp == pytest.approx(POSITION * move, rel=0.01)

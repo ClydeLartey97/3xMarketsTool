@@ -7,7 +7,7 @@ fourteen times the position.
 
 So the divisor never drops below half the market's usual price. Above that it
 is simply the spot price, and nothing changes. Everything that turns a price
-move into £ (risk engine, fallback read, realised P&L) must use this, or
+move into £ (risk engine, realised P&L) must use this, or
 predicted and realised results stop being comparable.
 """
 
@@ -20,6 +20,7 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ingestion.provenance import real_prices
 from app.models import PricePoint
 
 # Two weeks of hourly prices: long enough to see through a windy weekend.
@@ -40,7 +41,7 @@ def reference_price_at(db: Session, market_id: int, spot: float, at: datetime) -
     recent_desc = list(
         db.scalars(
             select(PricePoint.price_value)
-            .where(PricePoint.market_id == market_id, PricePoint.timestamp <= at)
+            .where(PricePoint.market_id == market_id, real_prices(), PricePoint.timestamp <= at)
             .order_by(PricePoint.timestamp.desc())
             .limit(REFERENCE_WINDOW_HOURS)
         ).all()

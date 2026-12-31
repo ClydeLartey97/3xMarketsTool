@@ -49,8 +49,8 @@ class WeatherPointRead(BaseModel):
     timestamp: datetime
     temperature_c: float
     wind_speed: float
-    wind_generation_estimate: float
-    solar_generation_estimate: float
+    wind_generation_estimate: Optional[float] = None
+    solar_generation_estimate: Optional[float] = None
     precipitation: float
     source: str
 
@@ -88,8 +88,6 @@ class NewsArticleRead(BaseModel):
     source_url: str
     source_language: str
     is_auto_translated: bool
-    credibility_rating: float
-    credibility_label: str
     published_at: datetime
     event_type: Optional[str]
     price_direction: Optional[str]
@@ -103,8 +101,6 @@ class NewsSourceRead(BaseModel):
     language: str
     country: str
     coverage: list[str]
-    credibility_rating: float
-    credibility_label: str
     notes: str
 
 
@@ -123,17 +119,10 @@ class EventRead(BaseModel):
     zone: Optional[str] = None
     node: Optional[str] = None
     magnitude_mw: Optional[float] = None
-    duration_hours_estimate: Optional[float] = None
-    duration_hours_p10: Optional[float] = None
-    duration_hours_p90: Optional[float] = None
     analogue_event_ids: list[int] = Field(default_factory=list)
     classifier_version: str = "heuristic-v1"
-    start_time: Optional[datetime]
-    expected_end_time: Optional[datetime]
     severity: str
-    confidence: float
     price_direction: str
-    estimated_price_impact_pct: Optional[float]
     rationale: str
     created_at: datetime
 
@@ -287,6 +276,9 @@ class ScenarioOutcome(BaseModel):
     likely_gbp: float
     upside_gbp: float
     prob_loss: float
+    # Set for moves this market has really made: how far, and when.
+    price_move: Optional[float] = None
+    happened_at: Optional[datetime] = None
 
 
 class CoefficientItem(BaseModel):
@@ -345,7 +337,7 @@ class RiskAssessmentResponse(BaseModel):
     price_currency: str = "USD"
     n_paths: int = 0
     edge_score: float
-    confidence: float
+    confidence: Optional[float] = None
     regime: str
     catalyst_severity: float
     asymmetry: float
@@ -357,7 +349,6 @@ class RiskAssessmentResponse(BaseModel):
     coefficients: CoefficientBlock = Field(default_factory=CoefficientBlock)
     decision_gate: DecisionGate
     basis: Optional[dict[str, Any]] = None
-    congestion: Optional[dict[str, Any]] = None
 
 
 class RiskSolveResponse(BaseModel):
@@ -414,7 +405,7 @@ class RiskCalibrationResponse(BaseModel):
     actual_breach_rate: float
     kupiec_p_value: float
     sample_count: int
-    calibration_status: Literal["honest", "understating", "overstating"]
+    calibration_status: Literal["collecting", "honest", "understating", "overstating"]
 
 
 class DecisionCreateRequest(BaseModel):
@@ -452,6 +443,8 @@ class DecisionRead(BaseModel):
     thesis_text: str
     is_open: bool
     closed_at: Optional[datetime]
+    # False for positions saved before the switch to published prices.
+    uses_real_prices: bool = True
 
 
 class RiskPathFanResponse(BaseModel):
@@ -496,17 +489,6 @@ class PortfolioRiskResponse(BaseModel):
     n_paths: int
     correlation_source: str
     contributions: list[PortfolioRiskContribution]
-
-
-class OptimalHedgeResponse(BaseModel):
-    market_code: str
-    hedge_ratio: float
-    unhedged_ratio: float
-    risk_before_gbp: float
-    risk_after_gbp: float
-    likely_cost_gbp: float
-    current_assessment: RiskAssessmentResponse
-    hedged_assessment: RiskAssessmentResponse
 
 
 class DashboardResponse(BaseModel):
@@ -570,7 +552,7 @@ class RadarItem(BaseModel):
     likely_gbp: float
     upside_gbp: float
     edge_score: float
-    confidence: float
+    confidence: Optional[float] = None
     regime: str
     catalyst_severity: float
     calibration_status: str
@@ -592,6 +574,7 @@ class RadarResponse(BaseModel):
     horizon_hours: int
     universe_count: int
     failed: list[str] = []
+    no_live_price: list[str] = []
     opportunities: list[RadarItem] = []
     threats: list[RadarItem] = []
     stale: bool = False

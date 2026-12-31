@@ -8,11 +8,12 @@ from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Qu
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from app.db.session import engine, get_db
 from app.core.rate_limit import RISK_ASSESSMENT_LIMIT, SENSITIVITY_LIMIT, limiter
-from app.models import DemandPoint, Event, Forecast, PricePoint, User, WeatherPoint
+from app.ingestion.provenance import real_demand, real_weather
+from app.models import DemandPoint, Event, Forecast, Market, PricePoint, User, WeatherPoint
 from app.schemas.domain import (
     AlertRead,
     ArticleIngestRequest,
@@ -31,7 +32,6 @@ from app.schemas.domain import (
     MarketTimeseriesPoint,
     NewsArticleRead,
     NewsSourceRead,
-    OptimalHedgeResponse,
     PortfolioRiskRequest,
     PortfolioRiskResponse,
     PowerBIEmbedConfig,
@@ -49,7 +49,7 @@ from app.schemas.domain import (
 from app.services.auth import audit_user, current_user
 from app.services.audit import list_audit_logs, write_audit_log
 from app.services.decision_diary import create_decision, delete_decision, list_decisions, update_decision
-from app.services.reference_price import reference_price
+from app.services.fx import FxUnavailable
 from app.services.risk_calibration import log_risk_assessment, risk_calibration_for_market
 from app.services.event_analogues import find_analogues
 from app.services.market_service import (
@@ -108,11 +108,41 @@ def _schedule_data_refresh(background_tasks: BackgroundTasks) -> None:
         background_tasks.add_task(_refresh_data_from_health_ping)
 
 
-def _market_data_status(market) -> str:
-    return (market.metadata_json or {}).get("data_status", "ready")
+def _market_status(market: Market) -> str:
+    from app.ingestion.real_data import latest_real_price_at, market_data_status
+
+    # Worked out on read: after the server has slept, a stored status is wrong.
+    return market_data_status(market.code, latest_real_price_at(object_session(market), market.id))
 
 
-def _market_read(market) -> MarketRead:
+def _price_metrics(prices: list[PricePoint]) -> dict[str, float]:
+    """Only what can be worked out from the prices there are."""
+    if not prices:
+        return {}
+    latest_ts = max(_price_ts(point.timestamp) for point in prices)
+    age = (datetime.now(timezone.utc) - latest_ts).total_seconds() / 60.0
+    last_day = [float(point.price_value) for point in prices[-24:]]
+    return {
+        "avg_price_24h": round(sum(last_day) / len(last_day), 2),
+        "data_freshness_minutes": round(max(0.0, age), 2),
+    }
+
+
+def _forecast_key_metrics(forecasts: list[Forecast]) -> dict[str, float]:
+    from app.services.forecast_service import forecast_metrics
+
+    if not forecasts:
+        return {}
+    first = [float(item.spike_probability) for item in forecasts[:12]]
+    scores = forecast_metrics(forecasts)
+    names = {"mae": "model_mae", "rmse": "model_rmse"}
+    return {
+        "avg_spike_probability_12h": round(sum(first) / len(first), 3),
+        **{names.get(name, name): value for name, value in scores.items()},
+    }
+
+
+def _market_read(market: Market) -> MarketRead:
     return MarketRead(
         id=market.id,
         name=market.name,
@@ -120,7 +150,7 @@ def _market_read(market) -> MarketRead:
         commodity_type=market.commodity_type,
         region=market.region,
         timezone=market.timezone,
-        data_status=_market_data_status(market),
+        data_status=_market_status(market),
         metadata=market.metadata_json,
     )
 
@@ -148,33 +178,6 @@ def _price_ts(value: datetime) -> datetime:
     return value.astimezone(timezone.utc)
 
 
-def _is_synthetic_price_source(source: str) -> bool:
-    normalized = (source or "").lower()
-    return normalized in {"computed", "computed-fundamentals", "synthetic"} or normalized.startswith("synthetic")
-
-
-def _price_provenance_metrics(prices: list) -> dict[str, float]:
-    if not prices:
-        return {"data_freshness_minutes": 0.0, "synthetic_share_24h": 1.0}
-    now = datetime.now(timezone.utc)
-    latest_ts = max(_price_ts(point.timestamp) for point in prices)
-    freshness_minutes = max(0.0, (now - latest_ts).total_seconds() / 60.0)
-    cutoff = now - timedelta(hours=24)
-    recent = [point for point in prices if _price_ts(point.timestamp) >= cutoff]
-    if not recent:
-        synthetic_share = 1.0
-    else:
-        synthetic_share = sum(1 for point in recent if _is_synthetic_price_source(point.source)) / len(recent)
-    return {
-        "data_freshness_minutes": round(float(freshness_minutes), 2),
-        "synthetic_share_24h": round(float(synthetic_share), 4),
-    }
-
-
-def _normal_cdf(value: float) -> float:
-    return 0.5 * (1.0 + math.erf(value / math.sqrt(2.0)))
-
-
 def _finite_float(value: Any, default: float = 0.0) -> float:
     try:
         number = float(value)
@@ -191,7 +194,7 @@ def _json_safe(value: Any) -> Any:
     if isinstance(value, tuple):
         return [_json_safe(item) for item in value]
     if isinstance(value, float):
-        return value if math.isfinite(value) else 0.0
+        return value if math.isfinite(value) else None
     return value
 
 
@@ -217,195 +220,8 @@ def _forecast_read(item: Forecast) -> ForecastRead:
     )
 
 
-def _forecast_metrics_from_stored(forecasts: list[Forecast]) -> dict[str, float]:
-    snapshot = (forecasts[0].feature_snapshot_json if forecasts else None) or {}
-    return {
-        "mae": _finite_float(snapshot.get("model_mae")),
-        "rmse": _finite_float(snapshot.get("model_rmse")),
-        "directional_accuracy": _finite_float(snapshot.get("model_directional_accuracy"), 0.5),
-        "spike_precision": _finite_float(snapshot.get("model_spike_precision")),
-    }
-
-
 def _safe_json_response(payload: Any) -> JSONResponse:
     return JSONResponse(content=jsonable_encoder(_json_safe(payload)))
-
-
-def _mean_finite(values: list[Any], default: float = 0.0) -> float:
-    finite = [_finite_float(value) for value in values if math.isfinite(_finite_float(value, float("nan")))]
-    if not finite:
-        return default
-    return sum(finite) / len(finite)
-
-
-def _fallback_risk_assessment(
-    db: Session,
-    payload: RiskAssessmentRequest,
-    *,
-    reason: str,
-) -> RiskAssessmentResponse:
-    market = get_market_by_code(db, payload.market_code)
-    if not market:
-        raise ValueError(f"unknown market {payload.market_code}")
-
-    recent_desc = list(
-        db.scalars(
-            select(PricePoint)
-            .where(PricePoint.market_id == market.id)
-            .order_by(PricePoint.timestamp.desc())
-            .limit(168)
-        ).all()
-    )
-    prices = list(reversed(recent_desc))
-    latest_price = prices[-1] if prices else None
-    latest_price_ts = _price_ts(latest_price.timestamp) if latest_price else None
-
-    forecast_stmt = select(Forecast).where(Forecast.market_id == market.id)
-    if payload.target_timestamp is not None:
-        target_utc = _price_ts(payload.target_timestamp)
-        forecasts = list(
-            db.scalars(
-                forecast_stmt.order_by(Forecast.forecast_for_timestamp.asc()).limit(168)
-            ).all()
-        )
-        forecast = min(
-            forecasts,
-            key=lambda item: abs((_price_ts(item.forecast_for_timestamp) - target_utc).total_seconds()),
-            default=None,
-        )
-    else:
-        if latest_price_ts is not None:
-            forecast_stmt = forecast_stmt.where(Forecast.forecast_for_timestamp > latest_price_ts)
-        forecast = db.scalar(forecast_stmt.order_by(Forecast.forecast_for_timestamp.asc()).limit(1))
-        if forecast is None:
-            forecast = db.scalar(
-                select(Forecast)
-                .where(Forecast.market_id == market.id)
-                .order_by(Forecast.forecast_for_timestamp.desc())
-                .limit(1)
-            )
-
-    spot = float(latest_price.price_value) if latest_price else float(forecast.point_estimate if forecast else 1.0)
-    ref_price = reference_price(spot, [float(item.price_value) for item in prices])
-    point = float(forecast.point_estimate) if forecast else spot
-    target_timestamp = (
-        _price_ts(forecast.forecast_for_timestamp)
-        if forecast
-        else datetime.now(timezone.utc) + timedelta(hours=payload.horizon_hours)
-    )
-    currency = (
-        getattr(latest_price, "currency", None)
-        or getattr(forecast, "currency", None)
-        or "USD"
-    )
-    try:
-        from app.services.fx import fx_to_gbp
-
-        fx = float(fx_to_gbp(currency))
-    except Exception:  # noqa: BLE001 - fallback must never fail on FX
-        fx = 1.0 if currency == "GBP" else 0.85 if currency == "EUR" else 0.79
-
-    log_returns: list[float] = []
-    for left, right in zip(prices, prices[1:]):
-        left_price = float(left.price_value)
-        right_price = float(right.price_value)
-        if left_price > 0 and right_price > 0:
-            log_returns.append(math.log(right_price / left_price))
-    if len(log_returns) >= 2:
-        mean_return = sum(log_returns) / len(log_returns)
-        variance = sum((value - mean_return) ** 2 for value in log_returns) / (len(log_returns) - 1)
-        sigma_hourly = math.sqrt(max(variance, 0.0))
-    else:
-        sigma_hourly = 0.03
-    horizon = max(1, int(payload.horizon_hours))
-    sigma_return = max(0.02, min(2.0, sigma_hourly * math.sqrt(horizon)))
-    expected_return = (point - spot) / ref_price
-    direction_sign = 1.0 if payload.direction == "long" else -1.0
-    likely_gbp = direction_sign * float(payload.position_gbp) * expected_return
-    pnl_sigma = max(1.0, float(payload.position_gbp) * sigma_return)
-    var95_gbp = max(0.0, -(likely_gbp - 1.65 * pnl_sigma))
-    risk_gbp = max(var95_gbp, 0.25 * pnl_sigma)
-    upside_gbp = likely_gbp + 1.65 * pnl_sigma
-    prob_loss = min(1.0, max(0.0, _normal_cdf(-likely_gbp / pnl_sigma)))
-    edge = likely_gbp / risk_gbp if risk_gbp > 0 else 0.0
-    action = "clear" if likely_gbp > 0 and prob_loss < 0.45 else "watch" if prob_loss < 0.7 else "block"
-
-    return RiskAssessmentResponse(
-        market_code=market.code,
-        market_name=market.name,
-        as_of=datetime.now(timezone.utc),
-        position_gbp=float(payload.position_gbp),
-        direction=payload.direction,
-        horizon_hours=horizon,
-        target_timestamp=target_timestamp,
-        spot_price=round(spot, 2),
-        reference_price=round(ref_price, 2),
-        forecast_price=round(point, 2),
-        expected_price=round(point, 2),
-        sigma_price=round(ref_price * sigma_return, 2),
-        sigma_hourly_pct=round(sigma_hourly * 100.0, 3),
-        expected_return_pct=round(direction_sign * expected_return * 100.0, 3),
-        sigma_return_pct=round(sigma_return * 100.0, 3),
-        risk_gbp=round(risk_gbp, 2),
-        likely_gbp=round(likely_gbp, 2),
-        upside_gbp=round(upside_gbp, 2),
-        risk_metric="fast_stored_forecast",
-        var95_gbp=round(var95_gbp, 2),
-        prob_loss=round(prob_loss, 4),
-        max_drawdown_gbp=round(risk_gbp * 0.8, 2),
-        fx_to_gbp=round(fx, 6),
-        price_currency=currency,
-        n_paths=0,
-        edge_score=round(float(max(-2.0, min(2.0, edge))), 3),
-        confidence=0.35,
-        regime="fallback",
-        catalyst_severity=0.0,
-        asymmetry=0.0,
-        tail_multiplier=1.0,
-        scorer_provider="stored-forecast-fallback",
-        rationale=f"Fast stored-forecast fallback used because full risk calculation was unavailable: {reason[:160]}",
-        scenarios=[],
-        price_paths=[],
-        coefficients={
-            "items": [
-                {
-                    "key": "spot_price",
-                    "label": "Spot price",
-                    "value": round(spot, 4),
-                    "unit": f"{currency}/MWh",
-                    "group": "forecast",
-                    "description": "Latest stored market price used by fallback risk.",
-                },
-                {
-                    "key": "forecast_price",
-                    "label": "Stored forecast",
-                    "value": round(point, 4),
-                    "unit": f"{currency}/MWh",
-                    "group": "forecast",
-                    "description": "Nearest stored forecast point used by fallback risk.",
-                },
-                {
-                    "key": "sigma_return",
-                    "label": "Fallback sigma",
-                    "value": round(sigma_return, 6),
-                    "unit": "return",
-                    "group": "realised_vol",
-                    "description": "Recent realised volatility scaled to the chosen horizon.",
-                },
-            ],
-            "equation_summary": "Fallback P&L uses stored forecast return plus recent realised volatility.",
-        },
-        decision_gate={
-            "action": action,
-            "score": round(float(max(0.0, min(100.0, 50.0 + edge * 25.0 - prob_loss * 20.0))), 1),
-            "label": "Fallback read",
-            "reasons": ["Full Monte Carlo unavailable; using stored forecast fallback."],
-            "checks": [
-                {"label": "Fallback reason", "status": "warn", "value": reason[:80]},
-                {"label": "Loss probability", "status": "warn" if prob_loss < 0.7 else "fail", "value": f"{prob_loss * 100:.1f}%"},
-            ],
-        },
-    )
 
 
 @public_router.get("/health", response_model=HealthResponse)
@@ -510,6 +326,11 @@ def get_market_history(
     return [PricePointRead.model_validate(item) for item in prices]
 
 
+def _reading(value: Any) -> float | None:
+    """Zero is a reading (solar at night); None is a gap."""
+    return None if value is None else float(value)
+
+
 @router.get("/markets/{market_id}/timeseries", response_model=list[MarketTimeseriesPoint])
 def get_market_timeseries(
     market_id: int,
@@ -529,7 +350,7 @@ def get_market_timeseries(
         demand_points = list(
             db.scalars(
                 select(DemandPoint)
-                .where(DemandPoint.market_id == market_id)
+                .where(DemandPoint.market_id == market_id, real_demand())
                 .order_by(DemandPoint.timestamp.desc())
                 .limit(limit)
             ).all()
@@ -540,7 +361,7 @@ def get_market_timeseries(
         weather_points = list(
             db.scalars(
                 select(WeatherPoint)
-                .where(WeatherPoint.market_id == market_id)
+                .where(WeatherPoint.market_id == market_id, real_weather())
                 .order_by(WeatherPoint.timestamp.desc())
                 .limit(limit)
             ).all()
@@ -555,9 +376,9 @@ def get_market_timeseries(
     out: list[MarketTimeseriesPoint] = []
     for timestamp in sorted(rows):
         row = rows[timestamp]
-        demand = float(row["demand_mw"]) if row.get("demand_mw") else None
-        wind = float(row["wind_mw"]) if row.get("wind_mw") else None
-        solar = float(row["solar_mw"]) if row.get("solar_mw") else None
+        demand = _reading(row.get("demand_mw"))
+        wind = _reading(row.get("wind_mw"))
+        solar = _reading(row.get("solar_mw"))
         out.append(
             MarketTimeseriesPoint(
                 timestamp=timestamp,
@@ -700,18 +521,15 @@ def refresh_market_data(
     user: User = Depends(current_user),
 ) -> dict:
     """Trigger immediate data refresh for a market and invalidate forecast cache."""
-    from app.core.config import get_settings
     from app.services.forecast_service import invalidate_forecast_cache
     from app.ingestion.real_data import populate_market_real_data
 
     market = get_market_by_code(db, market_code)
     if not market:
         raise HTTPException(status_code=404, detail="Market not found")
-    settings = get_settings()
     try:
         sources = populate_market_real_data(
             db=db, market=market, market_code=market_code,
-            eia_api_key=settings.eia_api_key, days=1,
         )
         invalidate_forecast_cache(market_code)
         db.commit()
@@ -770,9 +588,11 @@ def post_risk_assessment(
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc))
-    except Exception as exc:  # noqa: BLE001 - risk endpoint should degrade, not fail the page
-        logger.warning("risk assessment fallback for %s: %s", payload.market_code, exc)
-        result = _fallback_risk_assessment(db, payload, reason=str(exc)).model_dump()
+    except FxUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except Exception as exc:  # noqa: BLE001 - report it; never answer with stand-in figures
+        logger.exception("risk assessment failed for %s", payload.market_code)
+        raise HTTPException(status_code=503, detail="The risk figures could not be worked out.") from exc
     if not payload.preview:
         row = log_risk_assessment(db, result, user_id=user.id)
         write_audit_log(
@@ -910,57 +730,6 @@ def post_risk_assessment_paths(
         path_hours=list(range(int(result["horizon_hours"]) + 1)),
         price_paths=result["price_paths"][:200],
         assessment=RiskAssessmentResponse(**result),
-    )
-
-
-@router.post("/risk-assessment/optimal-hedge", response_model=OptimalHedgeResponse)
-def post_optimal_hedge(payload: RiskAssessmentRequest, db: Session = Depends(get_db)) -> OptimalHedgeResponse:
-    from app.services.deep_hedger import hedge_features_from_assessment, recommend_hedge_ratio
-    from app.services.risk_engine import RiskInputs, assess_risk
-
-    try:
-        current = assess_risk(
-            db,
-            RiskInputs(
-                market_code=payload.market_code,
-                position_gbp=payload.position_gbp,
-                position_unit=payload.position_unit,
-                position_mwh=payload.position_mwh,
-                hedge_ratio=payload.hedge_ratio,
-                horizon_hours=payload.horizon_hours,
-                target_timestamp=payload.target_timestamp,
-                direction=payload.direction,
-                n_paths=payload.n_paths,
-            ),
-        )
-        hedge_ratio = recommend_hedge_ratio(hedge_features_from_assessment(current))
-        unhedged_ratio = max(0.0, min(1.0, 1.0 - hedge_ratio))
-        hedged = assess_risk(
-            db,
-            RiskInputs(
-                market_code=payload.market_code,
-                position_gbp=payload.position_gbp,
-                position_unit=payload.position_unit,
-                position_mwh=payload.position_mwh,
-                hedge_ratio=unhedged_ratio,
-                horizon_hours=payload.horizon_hours,
-                target_timestamp=payload.target_timestamp,
-                direction=payload.direction,
-                n_paths=payload.n_paths,
-            ),
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
-
-    return OptimalHedgeResponse(
-        market_code=payload.market_code,
-        hedge_ratio=round(float(hedge_ratio), 4),
-        unhedged_ratio=round(float(unhedged_ratio), 4),
-        risk_before_gbp=float(current["risk_gbp"]),
-        risk_after_gbp=float(hedged["risk_gbp"]),
-        likely_cost_gbp=round(float(current["likely_gbp"]) - float(hedged["likely_gbp"]), 2),
-        current_assessment=RiskAssessmentResponse(**current),
-        hedged_assessment=RiskAssessmentResponse(**hedged),
     )
 
 
@@ -1122,27 +891,32 @@ def get_latest_market_backtest(market_id: int, db: Session = Depends(get_db)) ->
     return latest_backtest_report_for_market(market.code)
 
 
+def _sourced_grid() -> dict[str, Any]:
+    """The built-in grid has typed-in plant sizes, costs and line limits, so it
+    is not served. `scripts/ingest_grid_topology.py` can replace it."""
+    from app.grid.topology import load_topology_bundle
+
+    bundle = load_topology_bundle()
+    if str(bundle.get("version", "seed")).startswith("seed"):
+        raise HTTPException(status_code=404, detail="The grid model has no sourced plant or line data yet.")
+    return bundle
+
+
 @router.get("/grid/topology", response_model=dict[str, Any])
 def get_grid_topology() -> dict[str, Any]:
     """E.5 — return the canonical grid topology bundle for the UI graph."""
-    from app.grid.topology import load_topology_bundle
-    return load_topology_bundle()
+    return _sourced_grid()
 
 
 @router.get("/grid/flows", response_model=dict[str, Any])
 def get_grid_flows() -> dict[str, Any]:
-    """E.5 — solve DC-OPF on the seed topology with seed dispatch and return
+    """E.5 — solve DC-OPF on the sourced topology and return
     flows + LMPs + binding lines for the topology UI."""
     from app.grid.dc_opf import solve_dc_opf
-    from app.grid.topology import bundle_to_topology, load_topology_bundle
+    from app.grid.topology import bundle_to_topology
 
-    bundle = load_topology_bundle()
+    bundle = _sourced_grid()
     topology = bundle_to_topology(bundle)
-    # Give every bus a representative load equal to 10% of its gen_max,
-    # so the OPF has something to dispatch under the seed.
-    for bus in topology.buses:
-        if bus.load_mw == 0.0 and bus.gen_max_mw > 0:
-            bus.load_mw = round(bus.gen_max_mw * 0.10, 1)
     result = solve_dc_opf(topology)
     if not result.success:
         raise HTTPException(status_code=500, detail=f"OPF infeasible: {result.message}")
@@ -1198,7 +972,6 @@ def get_dashboard(
         raise HTTPException(status_code=404, detail="Market not found")
 
     forecasts = list_forecasts(db, market.id, 48)
-    metrics = _forecast_metrics_from_stored(forecasts)
     refresh_alerts_for_market(db, market.id)
     latest_forecast = forecasts[0] if forecasts else None
     prices = list_recent_prices(db, market.id, history_hours)
@@ -1206,8 +979,6 @@ def get_dashboard(
     news = list_news_articles(db, market.id, 720, 20)
     alerts = list_alerts(db, market.id, 72)
 
-    avg_price = round(_mean_finite([point.price_value for point in prices[-24:]]), 2)
-    avg_spike_probability = round(_mean_finite([f.spike_probability for f in forecasts[:12]]), 3)
     high_severity_events = float(sum(1 for event in events if event.severity == "high"))
 
     payload = DashboardResponse(
@@ -1220,15 +991,10 @@ def get_dashboard(
         tracked_sources=list_news_sources(),
         active_alerts=[AlertRead.model_validate(item) for item in alerts],
         key_metrics={
-            "avg_price_24h": avg_price,
-            "avg_spike_probability_12h": avg_spike_probability,
             "high_severity_events": high_severity_events,
-            "model_mae": _finite_float(metrics.get("mae")),
-            "model_rmse": _finite_float(metrics.get("rmse")),
-            "directional_accuracy": _finite_float(metrics.get("directional_accuracy"), 0.5),
-            "spike_precision": _finite_float(metrics.get("spike_precision")),
+            **_forecast_key_metrics(forecasts),
             **dashboard_backtest_metrics(market.code),
-            **_price_provenance_metrics(prices),
+            **_price_metrics(prices),
         },
     )
     return _safe_json_response(payload.model_dump())
@@ -1257,12 +1023,8 @@ def get_dashboard_summary(
         raise HTTPException(status_code=404, detail="Market not found")
 
     forecasts = list_forecasts(db, market.id, 48)
-    metrics = _forecast_metrics_from_stored(forecasts)
     latest_forecast = forecasts[0] if forecasts else None
     prices = list_recent_prices(db, market.id, history_hours)
-
-    avg_price = round(_mean_finite([point.price_value for point in prices[-24:]]), 2)
-    avg_spike_probability = round(_mean_finite([f.spike_probability for f in forecasts[:12]]), 3)
 
     payload = DashboardSummaryResponse(
         market=_market_read(market),
@@ -1270,14 +1032,9 @@ def get_dashboard_summary(
         forecasts=[_forecast_read(item) for item in forecasts],
         recent_prices=[PricePointRead.model_validate(item) for item in prices],
         key_metrics={
-            "avg_price_24h": avg_price,
-            "avg_spike_probability_12h": avg_spike_probability,
-            "model_mae": _finite_float(metrics.get("mae")),
-            "model_rmse": _finite_float(metrics.get("rmse")),
-            "directional_accuracy": _finite_float(metrics.get("directional_accuracy"), 0.5),
-            "spike_precision": _finite_float(metrics.get("spike_precision")),
-            **_price_provenance_metrics(prices),
+            **_forecast_key_metrics(forecasts),
+            **_price_metrics(prices),
         },
-        data_status=_market_data_status(market),
+        data_status=_market_status(market),
     )
     return _safe_json_response(payload.model_dump())

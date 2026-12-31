@@ -8,12 +8,11 @@ import {
   AlertItem,
   NewsArticle,
   NewsSource,
-  OptimalHedgeResponse,
   PowerBIEmbedConfig,
   RiskAssessment,
 } from "@/types/domain";
 
-export type { OptimalHedgeResponse, RiskAssessment } from "@/types/domain";
+export type { RiskAssessment } from "@/types/domain";
 
 const PUBLIC_API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api/backend";
 const SERVER_API_BASE_URL = process.env.API_INTERNAL_BASE_URL ?? "http://127.0.0.1:8000/api";
@@ -210,6 +209,8 @@ export type RadarResponse = {
   horizon_hours: number;
   universe_count: number;
   failed: string[];
+  /** Markets left out because no price is published for them. */
+  no_live_price?: string[];
   opportunities: RadarItem[];
   threats: RadarItem[];
   stale: boolean;
@@ -374,7 +375,7 @@ export type RiskCalibration = {
   actual_breach_rate: number;
   kupiec_p_value: number;
   sample_count: number;
-  calibration_status: "honest" | "understating" | "overstating";
+  calibration_status: "collecting" | "honest" | "understating" | "overstating";
 };
 
 export type DecisionCreateRequest = {
@@ -411,6 +412,8 @@ export type DecisionItem = {
   thesis_text: string;
   is_open: boolean;
   closed_at: string | null;
+  /** False if it was saved before the site moved to published prices. */
+  uses_real_prices?: boolean;
 };
 
 export type RiskPathFanResponse = {
@@ -513,22 +516,6 @@ export async function runRiskSensitivity(payload: RiskSensitivityRequest): Promi
     throw new Error(`risk-assessment sensitivity failed: ${response.status}`);
   }
   return response.json() as Promise<RiskSensitivityResponse>;
-}
-
-export async function getOptimalHedge(payload: RiskAssessmentRequest): Promise<OptimalHedgeResponse> {
-  const response = await apiFetch("/risk-assessment/optimal-hedge", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      ...payload,
-      target_timestamp: payload.target_timestamp ?? null,
-    }),
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new Error(`optimal hedge failed: ${response.status}`);
-  }
-  return response.json() as Promise<OptimalHedgeResponse>;
 }
 
 export function getRiskCalibration(marketId: number): Promise<RiskCalibration> {

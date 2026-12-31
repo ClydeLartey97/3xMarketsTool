@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from threading import Thread
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
 from app.api.routes import public_router, router
@@ -15,11 +17,21 @@ from app.core.rate_limit import configure_rate_limiting
 from app.db.compat import apply_sqlite_compat_migrations
 from app.db.schema import database_has_schema
 from app.db.session import SessionLocal, engine
+from app.services.fx import FxUnavailable
 
 settings = get_settings()
 validate_runtime_settings(settings)
 configure_logging(settings)
 logger = logging.getLogger(__name__)
+
+
+def _load_prices() -> None:
+    from app.workers.jobs import refresh_all_markets
+
+    try:
+        refresh_all_markets()
+    except Exception:  # noqa: BLE001 - the app runs without prices and says so
+        logger.exception("Prices could not be loaded at start-up")
 
 
 @asynccontextmanager
@@ -33,6 +45,9 @@ async def lifespan(_: FastAPI):
             from app.ingestion.seeds import seed_database
 
             seed_database(db)
+        if settings.environment.lower() not in {"production", "prod"}:
+            # In production the first health check does this.
+            Thread(target=_load_prices, name="load-prices", daemon=True).start()
     else:
         logger.warning(
             "Database schema is not initialized. Run `alembic -c alembic.ini upgrade head`; "
@@ -51,6 +66,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 configure_rate_limiting(app)
+
+
+@app.exception_handler(FxUnavailable)
+def fx_unavailable(_: Request, exc: FxUnavailable) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
 app.include_router(public_router, prefix=settings.api_v1_prefix)
 app.include_router(auth_router, prefix=settings.api_v1_prefix)
 app.include_router(router, prefix=settings.api_v1_prefix)

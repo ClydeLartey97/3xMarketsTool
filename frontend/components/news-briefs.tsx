@@ -25,7 +25,6 @@ export function NewsBriefs({ items }: { items: NewsArticle[] }) {
             <p className="mt-1.5 flex flex-wrap gap-x-3 text-[12px] text-ink/60">
               <span>{item.source_name}</span>
               <span>{formatUtc(item.published_at)}</span>
-              <span title={item.credibility_label}>Source rating {item.credibility_rating}/100</span>
               {item.event_type ? <span>{prettyEventType(item.event_type)}</span> : null}
               {item.price_direction && DIRECTION_TONE[item.price_direction] ? (
                 <span className={DIRECTION_TONE[item.price_direction]}>

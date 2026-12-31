@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
+from app.ingestion.provenance import real_alerts, real_events, real_forecasts
 from app.models import Alert, Event, Forecast
 
 
@@ -10,7 +11,7 @@ def list_alerts(db: Session, market_id: int, hours: int = 72) -> list[Alert]:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     stmt = (
         select(Alert)
-        .where(Alert.market_id == market_id, Alert.created_at >= since)
+        .where(Alert.market_id == market_id, Alert.created_at >= since, real_alerts())
         .order_by(desc(Alert.created_at))
     )
     return list(db.scalars(stmt).all())
@@ -21,14 +22,14 @@ def refresh_alerts_for_market(db: Session, market_id: int) -> list[Alert]:
     forecasts = list(
         db.scalars(
             select(Forecast)
-            .where(Forecast.market_id == market_id)
+            .where(Forecast.market_id == market_id, real_forecasts())
             .order_by(Forecast.forecast_for_timestamp.desc())
             .limit(24)
         ).all()
     )
     events = list(
         db.scalars(
-            select(Event).where(Event.market_id == market_id).order_by(Event.created_at.desc()).limit(5)
+            select(Event).where(Event.market_id == market_id, real_events()).order_by(Event.created_at.desc()).limit(5)
         ).all()
     )
     existing_titles = set(

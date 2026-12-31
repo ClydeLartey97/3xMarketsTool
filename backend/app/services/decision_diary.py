@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import Market, RiskAssessmentLog
-from app.services.risk_calibration import fill_matured_risk_assessment_logs
+from app.services.risk_calibration import fill_matured_risk_assessment_logs, uses_real_prices
 
 
 def _predicted_percentile(row: RiskAssessmentLog) -> float | None:
@@ -29,6 +29,7 @@ def _predicted_percentile(row: RiskAssessmentLog) -> float | None:
 
 
 def _decision_read(row: RiskAssessmentLog, market: Market) -> dict[str, Any]:
+    real = uses_real_prices(row.timestamp)
     return {
         "id": row.id,
         "timestamp": row.timestamp,
@@ -42,8 +43,10 @@ def _decision_read(row: RiskAssessmentLog, market: Market) -> dict[str, Any]:
         "risk_gbp": row.risk_gbp,
         "likely_gbp": row.likely_gbp,
         "upside_gbp": row.upside_gbp,
-        "realized_pnl_gbp": row.realized_pnl_gbp,
-        "predicted_percentile": _predicted_percentile(row),
+        # A result worked out from generated prices is not a result.
+        "realized_pnl_gbp": row.realized_pnl_gbp if real else None,
+        "predicted_percentile": _predicted_percentile(row) if real else None,
+        "uses_real_prices": real,
         "thesis_text": row.thesis_text or "",
         "is_open": bool(row.is_open),
         "closed_at": row.closed_at,

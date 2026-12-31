@@ -10,7 +10,7 @@ const GROUPS: Array<{ key: string; label: string }> = [
   { key: "result", label: "Result" },
   { key: "forecast", label: "Forecast" },
   { key: "realised_vol", label: "Realised volatility" },
-  { key: "llm", label: "News and regime" },
+  { key: "llm", label: "News (our own scoring rule)" },
   { key: "fx", label: "Currency" },
   { key: "position", label: "Position" },
 ];
@@ -55,8 +55,8 @@ export function RiskDecompositionPanel({ data }: { data: RiskAssessment }) {
       ],
     },
     {
-      label: "Adjust for extreme moves",
-      rows: [["Tail multiplier", `${data.tail_multiplier.toFixed(2)}×`]],
+      label: "Widen the extremes when the news is heavy. This is our own rule, not a measurement",
+      rows: [["Applied to volatility", `${data.tail_multiplier.toFixed(2)}×`]],
     },
     {
       label: `Simulate ${data.n_paths.toLocaleString("en-GB")} price paths and value the position on each`,

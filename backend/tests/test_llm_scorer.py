@@ -36,7 +36,6 @@ def test_domain_scorer_provider_round_trips_valid_schema(monkeypatch) -> None:
                 summary="A forced outage tightened the evening ramp.",
                 source="unit",
                 published_at=datetime.now(timezone.utc),
-                credibility=95,
             )
         ],
         [{"event_type": "generator_outage", "severity": "high", "title": "900 MW outage"}],
@@ -47,7 +46,6 @@ def test_domain_scorer_provider_round_trips_valid_schema(monkeypatch) -> None:
         "asymmetry": 0.44,
         "tail_multiplier": 1.84,
         "regime": "stressed",
-        "confidence": 0.81,
         "rationale": "Outage and weather catalysts are reinforcing.",
         "provider": "domain",
     }

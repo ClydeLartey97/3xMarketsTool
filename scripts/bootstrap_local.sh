@@ -53,23 +53,17 @@ if [ ! -f .env ]; then
     echo "JWT_SECRET=dev-local-change-me-dev-local-change-me"
     echo "DEMO_USER_EMAIL=demo@3x.local"
     echo "DEMO_USER_PASSWORD=demo-password"
-    echo "DEMO_MODE=true"
-    echo "EIA_API_KEY="
     echo "RATE_LIMIT_ENABLED=false"
   } > .env
 fi
 
 DATABASE_URL="$LOCAL_DATABASE_URL" \
-DEMO_MODE=true \
-EIA_API_KEY= \
 RATE_LIMIT_ENABLED=false \
 PYTHONPYCACHEPREFIX="$PYTHON_CACHE_DIR" \
 PYTHONPATH=backend \
   "$PYTHON" -m alembic -c alembic.ini upgrade head
 
 DATABASE_URL="$LOCAL_DATABASE_URL" \
-DEMO_MODE=true \
-EIA_API_KEY= \
 RATE_LIMIT_ENABLED=false \
 PYTHONPYCACHEPREFIX="$PYTHON_CACHE_DIR" \
 PYTHONPATH=backend \

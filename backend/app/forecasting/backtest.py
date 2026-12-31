@@ -71,7 +71,7 @@ def _safe_ratio(num: float, den: float) -> float:
 
 def _accuracy_metrics(actual: np.ndarray, pred: np.ndarray, baseline_prev: np.ndarray) -> dict[str, float]:
     if actual.size == 0:
-        return {"mae": 0.0, "rmse": 0.0, "directional_accuracy": 0.0}
+        return {}
     diff = actual - pred
     mae = float(np.mean(np.abs(diff)))
     rmse = float(math.sqrt(float(np.mean(diff * diff))))
@@ -120,8 +120,7 @@ def _pit_histogram(actual: np.ndarray, mu: np.ndarray, sigma: np.ndarray, n_bins
 
 def _empty_result(*, train_window_hours: int, test_window_hours: int, horizon_hours: int) -> BacktestResult:
     return BacktestResult(
-        metrics={"mae": 0.0, "rmse": 0.0, "directional_accuracy": 0.0,
-                 "spike_precision": 0.0, "spike_recall": 0.0, "spike_f1": 0.0},
+        metrics={},
         metrics_by_hour={},
         metrics_by_regime={},
         calibration={"n_bins": 0, "shares": [], "expected_share_per_bin": 0.0,
@@ -310,7 +309,6 @@ def build_feature_frame_from_db(
     prices: list[Any],
     weather: list[Any],
     demand: list[Any],
-    events_frame: pd.DataFrame,
 ) -> pd.DataFrame:
     """Mirror of the production feature builder, exposed for the runner."""
     def _to_df(records: list[Any]) -> pd.DataFrame:
@@ -324,4 +322,4 @@ def build_feature_frame_from_db(
     price_df = _to_df(prices)
     weather_df = _to_df(weather)
     demand_df = _to_df(demand)
-    return build_feature_frame(price_df, weather_df, demand_df, events_frame)
+    return build_feature_frame(price_df, weather_df, demand_df)

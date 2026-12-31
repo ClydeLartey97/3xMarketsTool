@@ -5,15 +5,14 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.events.extractor import extract_primary_event
-from app.events.impact import estimate_price_impact_pct
+from app.events.extractor import REGION_NOT_STATED, extract_primary_event
+from app.ingestion.provenance import real_events
 from app.models import Event, Market, NewsArticle
 from app.schemas.domain import ArticleIngestRequest
 from app.services.event_analogues import populate_event_analogues
 from app.services.market_service import get_market_by_code
 
 
-SEVERITY_SCORE = {"low": 1.0, "medium": 2.0, "high": 3.0}
 
 
 def list_events(db: Session, market_id: int | None = None, hours: int = 72) -> list[Event]:
@@ -21,7 +20,7 @@ def list_events(db: Session, market_id: int | None = None, hours: int = 72) -> l
     stmt = (
         select(Event)
         .options(selectinload(Event.article))
-        .where(Event.created_at >= since)
+        .where(Event.created_at >= since, real_events())
         .order_by(desc(Event.created_at))
     )
     if market_id is not None:
@@ -51,7 +50,7 @@ def ingest_article(db: Session, payload: ArticleIngestRequest) -> Event | None:
     db.add(article)
     db.flush()
 
-    extracted = extract_primary_event(payload.title, payload.body, market.region if market else "ERCOT")
+    extracted = extract_primary_event(payload.title, payload.body, market.region if market else REGION_NOT_STATED)
     if not extracted:
         article.processed_status = "irrelevant"
         db.commit()
@@ -77,9 +76,7 @@ def ingest_article(db: Session, payload: ArticleIngestRequest) -> Event | None:
         start_time=extracted.start_time,
         expected_end_time=extracted.expected_end_time,
         severity=extracted.severity,
-        confidence=extracted.confidence,
         price_direction=extracted.price_direction,
-        estimated_price_impact_pct=estimate_price_impact_pct(extracted),
         rationale=extracted.rationale,
     )
     db.add(event)
@@ -88,16 +85,3 @@ def ingest_article(db: Session, payload: ArticleIngestRequest) -> Event | None:
     db.commit()
     db.refresh(event)
     return event
-
-
-def events_as_feature_frame(events: list[Event]) -> list[dict]:
-    feature_rows = []
-    for event in events:
-        feature_rows.append(
-            {
-                "timestamp": event.start_time or event.created_at,
-                "severity_score": SEVERITY_SCORE.get(event.severity, 1.0),
-                "impact_pct": event.estimated_price_impact_pct or 0.0,
-            }
-        )
-    return feature_rows

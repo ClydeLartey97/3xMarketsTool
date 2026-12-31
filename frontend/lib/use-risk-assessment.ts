@@ -6,8 +6,7 @@
  * It calls `/risk-assessment/paths`, which returns the headline figures, the
  * stress scenarios and the simulated paths from the same seeded simulation,
  * so the ticket, scenario table and path chart always agree. If that fails it
- * falls back to `/risk-assessment`, which degrades to an approximation
- * instead of an error.
+ * tries `/risk-assessment` once; if that fails too, no figures are shown.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -19,7 +18,7 @@ export type RiskInputs = {
   position: number;
   direction: "long" | "short";
   horizon: number;
-  /** Skip the API call entirely (e.g. when market data is degraded). */
+  /** Skip the API call entirely (e.g. when the market has no live price). */
   paused?: boolean;
 };
 
@@ -61,12 +60,7 @@ async function assess(inputs: RiskInputs): Promise<RiskAssessment> {
     horizon_hours: inputs.horizon,
     direction: inputs.direction,
     n_paths: 500,
-    scenarios: RISK_SCENARIOS.map(({ name, sigma_multiplier, drift_shift, spot_shock_pct }) => ({
-      name,
-      sigma_multiplier,
-      drift_shift,
-      spot_shock_pct,
-    })),
+    scenarios: RISK_SCENARIOS.map(({ name }) => ({ name })),
   };
   try {
     const result = await getRiskPaths(request);

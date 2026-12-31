@@ -97,6 +97,7 @@ export function RadarPanel() {
         <span>
           {data.universe_count} markets scanned {formatUtc(data.generated_at)}
           {data.failed.length > 0 ? `, ${data.failed.length} skipped` : ""}
+          {data.no_live_price?.length ? `. ${data.no_live_price.length} more have no live price` : ""}
         </span>
         {failed ? <span className="text-price-warn">Last refresh failed, showing the earlier scan</span> : null}
         <button
@@ -191,7 +192,7 @@ function RadarTable({
                     <td className="hidden px-3 py-2.5 align-top sm:table-cell">{capitalise(direction)}</td>
                     <td className={`${num} text-price-dn`}>{formatGbp(item.risk_gbp)}</td>
                     <td className={`${num} ${toneClass(item.likely_gbp)}`}>{formatGbp(item.likely_gbp, true)}</td>
-                    <td className={`${num} hidden text-price-up sm:table-cell`}>{formatGbp(item.upside_gbp, true)}</td>
+                    <td className={`${num} hidden ${toneClass(item.upside_gbp)} sm:table-cell`}>{formatGbp(item.upside_gbp, true)}</td>
                     <td className={`${num} hidden sm:table-cell`}>{item.edge_score.toFixed(2)}</td>
                     <td className="hidden px-3 py-2.5 align-top text-ink/75 lg:table-cell">{notes}</td>
                   </tr>

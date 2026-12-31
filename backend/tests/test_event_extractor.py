@@ -1,5 +1,4 @@
 from app.events.extractor import extract_primary_event
-from app.events.impact import estimate_price_impact_pct
 
 
 def test_extract_generator_outage_event() -> None:
@@ -15,12 +14,12 @@ def test_extract_generator_outage_event() -> None:
     assert event.zone == "ERCOT"
     assert event.node == "North Hub"
     assert event.magnitude_mw == 900
-    assert event.duration_hours_estimate == 8.0
-    assert event.duration_hours_p10 == 4.0
-    assert event.duration_hours_p90 == 12.0
+    # The article gives no times, so none are made up.
+    assert event.start_time is None
+    assert event.expected_end_time is None
+    assert event.duration_hours_estimate is None
     assert event.analogue_event_ids == []
-    assert event.classifier_version == "heuristic-v2"
-    assert estimate_price_impact_pct(event) and estimate_price_impact_pct(event) > 0
+    assert event.classifier_version == "heuristic-v3"
 
 
 def test_irrelevant_article_returns_none() -> None:
@@ -29,3 +28,12 @@ def test_irrelevant_article_returns_none() -> None:
         "The release discussed software subscriptions and had no grid operations details.",
     )
     assert event is None
+
+
+def test_region_is_not_guessed_from_part_of_a_word() -> None:
+    event = extract_primary_event(
+        "Duke Energy reports a generator outage",
+        "A forced outage hit a coal unit. Remaining capacity is adequate.",
+    )
+    assert event is not None
+    assert event.affected_region == "Region not stated"

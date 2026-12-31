@@ -55,12 +55,12 @@ function compareRows(a: Row, b: Row, key: SortKey, descending: boolean): number 
 const COLUMNS: Array<{ key: SortKey | "trend"; label: string; className: string; title?: string }> = [
   { key: "name", label: "Market", className: "text-left" },
   { key: "region", label: "Region", className: "hidden text-left lg:table-cell" },
-  { key: "spot", label: "Spot", className: "text-right", title: "Latest hourly price" },
+  { key: "spot", label: "Spot", className: "text-right", title: "Latest hourly price published by the market's source" },
   { key: "change", label: "1h change", className: "text-right" },
   { key: "trend", label: "Last 24h", className: "hidden text-right sm:table-cell" },
   { key: "average", label: "24h average", className: "hidden text-right md:table-cell" },
-  { key: "next", label: "Next hour", className: "hidden text-right sm:table-cell", title: "Forecast for the next hour" },
-  { key: "spike", label: "Spike chance", className: "hidden text-right md:table-cell", title: "Chance of a price spike in the next hour" },
+  { key: "next", label: "Next hour", className: "hidden text-right sm:table-cell", title: "Our forecast for the next hour" },
+  { key: "spike", label: "Spike chance", className: "hidden text-right md:table-cell", title: "Our estimate of the chance that the next hour is dearer than 95% of this market's hours in the last 30 days" },
   { key: "updated", label: "Last price", className: "hidden text-right xl:table-cell" },
 ];
 
@@ -223,8 +223,10 @@ export function MarketsTable({ overview, renderedAt }: Props) {
                     <Link href={href} className="text-ink hover:underline" onClick={(event) => event.stopPropagation()}>
                       {market.name}
                     </Link>
-                    {market.data_status === "degraded" ? (
-                      <span className="ml-2 whitespace-nowrap text-[12px] text-price-warn">Limited data</span>
+                    {market.data_status === "unavailable" ? (
+                      <span className="ml-2 whitespace-nowrap text-[12px] text-ink/60">No live price</span>
+                    ) : market.data_status === "stale" ? (
+                      <span className="ml-2 whitespace-nowrap text-[12px] text-price-warn">Out of date</span>
                     ) : null}
                   </td>
                   <td className="hidden px-3 py-2.5 text-ink/65 lg:table-cell">{market.region}</td>

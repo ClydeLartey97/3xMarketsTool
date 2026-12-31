@@ -187,7 +187,7 @@ function Totals({ result, failed, count }: PortfolioState & { count: number }) {
   const cells = [
     { label: "Combined risk", value: result ? formatGbp(result.portfolio_risk_gbp) : "—", tone: "text-price-dn" },
     { label: "Likely", value: result ? formatGbp(result.portfolio_likely_gbp, true) : "—", tone: "text-ink" },
-    { label: "Upside", value: result ? formatGbp(result.portfolio_upside_gbp, true) : "—", tone: "text-price-up" },
+    { label: "Upside", value: result ? formatGbp(result.portfolio_upside_gbp, true) : "—", tone: toneClass(result?.portfolio_upside_gbp ?? 0) },
     { label: "Chance of loss", value: result ? formatPercent(result.prob_loss) : "—", tone: "text-ink" },
   ];
   const saving = result ? result.sum_standalone_risk_gbp - result.portfolio_risk_gbp : 0;
@@ -278,6 +278,9 @@ function PositionsTable({
                     {capitalise(directionOf(item))} {formatSize(item.position_gbp)}, {item.horizon_hours}h
                   </span>
                   <span className="block text-[12px] text-ink/60">Saved {formatUtc(item.timestamp)}</span>
+                  {item.uses_real_prices === false ? (
+                    <span className="block text-[12px] text-price-warn">Saved on modelled prices, not real ones</span>
+                  ) : null}
                 </td>
                 <td className="hidden px-3 py-2.5 align-top md:table-cell">{capitalise(directionOf(item))}</td>
                 <td className={`${num} hidden md:table-cell`}>{formatSize(item.position_gbp)}</td>
@@ -286,7 +289,7 @@ function PositionsTable({
                 <td className={`${num} hidden lg:table-cell ${toneClass(item.likely_gbp)}`}>
                   {formatGbp(item.likely_gbp, true)}
                 </td>
-                <td className={`${num} hidden text-price-up lg:table-cell`}>{formatGbp(item.upside_gbp, true)}</td>
+                <td className={`${num} hidden lg:table-cell ${toneClass(item.upside_gbp)}`}>{formatGbp(item.upside_gbp, true)}</td>
                 {contributions ? (
                   <td className={`${num} hidden xl:table-cell`}>
                     {contribution && contribution.market_code === item.market_code
@@ -296,7 +299,7 @@ function PositionsTable({
                 ) : null}
                 <td className={`${num} hidden sm:table-cell`}>
                   {item.realized_pnl_gbp === null ? (
-                    <span className="text-ink/60">Pending</span>
+                    <span className="text-ink/60">{item.uses_real_prices === false ? "Not scored" : "Pending"}</span>
                   ) : (
                     <span className={toneClass(item.realized_pnl_gbp)}>{formatGbp(item.realized_pnl_gbp, true)}</span>
                   )}

@@ -52,8 +52,9 @@ class WeatherPoint(Base):
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     temperature_c: Mapped[float] = mapped_column(Float)
     wind_speed: Mapped[float] = mapped_column(Float)
-    wind_generation_estimate: Mapped[float] = mapped_column(Float)
-    solar_generation_estimate: Mapped[float] = mapped_column(Float)
+    # MW metered by the grid operator; null where it has not been published.
+    wind_generation_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)
+    solar_generation_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)
     precipitation: Mapped[float] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
@@ -113,7 +114,8 @@ class Event(Base):
     start_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     expected_end_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     severity: Mapped[str] = mapped_column(String(32))
-    confidence: Mapped[float] = mapped_column(Float)
+    # No longer written: it was a typed-in constant, not a measurement.
+    confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     price_direction: Mapped[str] = mapped_column(String(32))
     estimated_price_impact_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     rationale: Mapped[str] = mapped_column(Text)

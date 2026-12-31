@@ -12,7 +12,6 @@ Output shape (per market, cached for ~10 min):
         "asymmetry": float in [-1, 1],          # negative = downside-skewed, positive = upside-skewed
         "tail_multiplier": float in [0.7, 2.5], # multiplier on tail-risk vol
         "regime": "calm" | "trending" | "stressed",
-        "confidence": float in [0, 1],          # how confident the scorer is in the read
         "rationale": str,                       # short explanation, surfaced in UI
     }
 """
@@ -90,7 +89,6 @@ class ScoredArticle:
     summary: str
     source: str
     published_at: datetime
-    credibility: float
 
 
 def score_news_context(
@@ -158,7 +156,7 @@ def _build_gemini_prompt(
     for idx, article in enumerate(articles[:12], start=1):
         age_hours = (datetime.now(timezone.utc) - article.published_at).total_seconds() / 3600
         article_lines.append(
-            f"[{idx}] ({article.source}, {age_hours:.0f}h ago, cred {article.credibility:.0f})"
+            f"[{idx}] ({article.source}, {age_hours:.0f}h ago)"
             f" {article.title} — {article.summary[:280]}"
         )
 
@@ -183,7 +181,6 @@ Return ONLY a JSON object with this exact schema (no prose, no markdown fence):
   "asymmetry": <float -1 to 1, negative = downside skew, positive = upside skew>,
   "tail_multiplier": <float 0.7-2.5, multiplier on tail-risk volatility>,
   "regime": <"calm" | "trending" | "stressed">,
-  "confidence": <float 0-1, your confidence in this read>,
   "rationale": <string, 1-2 short sentences explaining the read>
 }}"""
 
@@ -239,7 +236,6 @@ def _validate_score(parsed: dict[str, Any], *, provider: str) -> dict[str, Any]:
         "asymmetry": _clamp(parsed.get("asymmetry"), -1.0, 1.0, 0.0),
         "tail_multiplier": _clamp(parsed.get("tail_multiplier"), 0.7, 2.5, 1.0),
         "regime": regime,
-        "confidence": _clamp(parsed.get("confidence"), 0.0, 1.0, 0.5),
         "rationale": str(parsed.get("rationale", ""))[:400] or "LLM read",
         "provider": provider,
     }
@@ -262,7 +258,7 @@ def _build_domain_prompt(
     return (
         "<s>[INST] <<SYS>>\n"
         "You are a power-market news scorer. Return only compact JSON with keys "
-        "catalyst_severity, asymmetry, tail_multiplier, regime, confidence, and rationale.\n"
+        "catalyst_severity, asymmetry, tail_multiplier, regime, and rationale.\n"
         "<</SYS>>\n\n"
         f"Market: {market_name} ({region})\n\n"
         f"{article_text or 'NEWS ARTICLE:\n(none)'}\n\n"
@@ -376,12 +372,11 @@ def _score_heuristic(
 ) -> dict[str, Any]:
     if not articles and not events_summary:
         return {
-            "catalyst_severity": 0.15,
+            "catalyst_severity": 0.0,
             "asymmetry": 0.0,
-            "tail_multiplier": 0.9,
+            "tail_multiplier": 1.0,
             "regime": "calm",
-            "confidence": 0.4,
-            "rationale": "No fresh catalysts. Using baseline volatility profile.",
+            "rationale": "No recent news for this market, so no news adjustment.",
             "provider": "heuristic",
         }
 
@@ -394,7 +389,7 @@ def _score_heuristic(
         text = f"{article.title} {article.summary}".lower()
         age_hours = max(1.0, (now - article.published_at).total_seconds() / 3600)
         freshness = max(0.2, 1.0 - age_hours / 168.0)
-        weight = freshness * (article.credibility / 100.0)
+        weight = freshness
         weight_total += weight
         for term in _BULL_TERMS:
             if term in text:
@@ -423,7 +418,7 @@ def _score_heuristic(
         tail_multiplier = 1.15 + catalyst_severity * 0.4
     else:
         regime = "calm"
-        tail_multiplier = 0.9 + catalyst_severity * 0.3
+        tail_multiplier = 1.0 + catalyst_severity * 0.3
 
     rationale_bits = []
     if bull_hits > bear_hits * 1.3:
@@ -441,7 +436,6 @@ def _score_heuristic(
         "asymmetry": round(asymmetry, 3),
         "tail_multiplier": round(tail_multiplier, 3),
         "regime": regime,
-        "confidence": round(min(0.85, 0.4 + weight_total * 0.05), 3),
         "rationale": "; ".join(rationale_bits) + ".",
         "provider": "heuristic",
     }

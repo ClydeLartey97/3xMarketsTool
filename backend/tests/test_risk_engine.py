@@ -145,19 +145,42 @@ def test_coefficients_block_present_and_grouped(db_session) -> None:
     assert "GBM-with-tails" in coeffs["equation_summary"]
 
 
-def test_scenarios_widen_risk(db_session) -> None:
-    from app.services.risk_engine import ScenarioSpec
+def test_scenarios_are_moves_the_market_has_really_made(db_session) -> None:
+    from sqlalchemy import select
 
-    base = _assess(db_session, scenarios=[])
-    stressed = _assess(
-        db_session,
-        scenarios=[ScenarioSpec(name="outage_2gw"), ScenarioSpec(name="heatwave_+5C")],
+    from app.models import Market, PricePoint
+    from app.services.risk_engine import MEASURED_SCENARIOS, ScenarioSpec, _unusual_moves
+
+    names = list(MEASURED_SCENARIOS)
+    base = _assess(db_session, scenarios=[ScenarioSpec(name=name) for name in names])
+    found = {item["name"]: item for item in base["scenarios"]}
+    assert list(found) == names
+
+    market = db_session.scalar(select(Market).where(Market.code == base["market_code"]))
+    prices = list(
+        db_session.scalars(
+            select(PricePoint).where(PricePoint.market_id == market.id).order_by(PricePoint.timestamp)
+        ).all()
     )
-    assert len(stressed["scenarios"]) == 2
-    # At least one stressed scenario should produce risk >= base risk
-    # (with high probability — these scenarios add positive drift + σ).
-    max_scen_risk = max(s["risk_gbp"] for s in stressed["scenarios"])
-    assert max_scen_risk >= base["risk_gbp"] * 0.9  # MC noise tolerance
+    moves, _ = _unusual_moves(prices, base["horizon_hours"])
+    assert found["biggest_rise"]["price_move"] == round(float(moves.max()), 2) > 0
+    assert found["biggest_fall"]["price_move"] == round(float(moves.min()), 2) < 0
+    # A long position gains on the rise and loses on the fall.
+    assert found["biggest_rise"]["likely_gbp"] > base["likely_gbp"] > found["biggest_fall"]["likely_gbp"]
+    assert found["biggest_fall"]["risk_gbp"] > base["risk_gbp"]
+
+
+def test_a_missing_hour_does_not_stretch_a_move() -> None:
+    from app.services.risk_engine import _unusual_moves
+
+    points = _hourly_series(24 * 10, base=100.0, shape=0.0, noise=0.0)
+    points[120].price_value = 160.0
+    del points[100]
+    moves, ended = _unusual_moves(points, 1)
+    assert max(moves) == 60.0
+    assert ended[int(moves.argmax())] == points[119].timestamp
+    # 239 hours, less the first one and the one after the gap.
+    assert len(moves) == 237
 
 
 # ── Volatility and drift regressions (Nov 2026) ───────────────────────────

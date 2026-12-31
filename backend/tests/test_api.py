@@ -1,6 +1,7 @@
 from sqlalchemy import func, select
 
 from app.models import Forecast, Market, RiskAssessmentLog
+from app.services.forecast_service import run_forecast_for_market
 
 
 def test_health(client) -> None:
@@ -15,15 +16,16 @@ def test_dashboard_endpoint(client) -> None:
     body = response.json()
     assert body["market"]["code"] == "ERCOT_NORTH"
     assert len(body["recent_prices"]) > 0
-    assert len(body["recent_news"]) > 0
     assert len(body["tracked_sources"]) >= 20
     assert "avg_price_24h" in body["key_metrics"]
-    assert "backtest_rmse_model" in body["key_metrics"]
+    # No backtest has been run on published prices, so no score is shown.
+    assert "backtest_rmse_model" not in body["key_metrics"]
 
 
 def test_dashboard_summary_sanitizes_non_finite_forecasts(client, db_session) -> None:
     market = db_session.scalar(select(Market).where(Market.code == "ERCOT_NORTH"))
     assert market is not None
+    run_forecast_for_market(db_session, market, horizon_hours=24)
     forecast = db_session.scalar(
         select(Forecast)
         .where(Forecast.market_id == market.id)
@@ -41,8 +43,8 @@ def test_dashboard_summary_sanitizes_non_finite_forecasts(client, db_session) ->
 
     assert response.status_code == 200
     body = response.json()
-    assert body["forecasts"][0]["feature_snapshot_json"]["model_mae"] == 0.0
-    assert body["key_metrics"]["model_mae"] == 0.0
+    assert body["forecasts"][0]["feature_snapshot_json"]["model_mae"] is None
+    assert "model_mae" not in body["key_metrics"]
 
 
 def test_latest_backtest_endpoint_returns_seeded_report_fixture(client, db_session, tmp_path, monkeypatch) -> None:
@@ -55,6 +57,7 @@ def test_latest_backtest_endpoint_returns_seeded_report_fixture(client, db_sessi
         """
         {
           "market_code": "ERCOT_NORTH",
+          "price_sources": ["test-fixture"],
           "metrics": {"rmse": 12.3},
           "vs_baselines": {"persistence_24h": {"rmse": 20.0}},
           "calibration": {"well_calibrated": true, "shares": [0.1]}
@@ -134,7 +137,7 @@ def test_preview_risk_assessment_endpoint_does_not_log(client, db_session) -> No
     assert after == before
 
 
-def test_risk_assessment_endpoint_degrades_when_engine_fails(client, monkeypatch) -> None:
+def test_risk_assessment_says_so_when_the_engine_fails(client, monkeypatch) -> None:
     from app.services import risk_engine
 
     def fail_assessment(*args, **kwargs):
@@ -154,11 +157,9 @@ def test_risk_assessment_endpoint_degrades_when_engine_fails(client, monkeypatch
         },
     )
 
-    assert response.status_code == 200
-    body = response.json()
-    assert body["market_code"] == "ERCOT_NORTH"
-    assert body["risk_metric"] == "fast_stored_forecast"
-    assert body["risk_gbp"] >= 0
+    # No stand-in figures: the page is told there are none.
+    assert response.status_code == 503
+    assert "risk_gbp" not in response.json()
 
 
 def test_risk_assessment_solve_endpoint(client) -> None:
@@ -219,24 +220,6 @@ def test_risk_assessment_paths_endpoint_caps_payload(client) -> None:
     assert len(body["price_paths"]) == 200
     assert len(body["price_paths"][0]) == 13
     assert body["assessment"]["market_code"] == "ERCOT_NORTH"
-
-
-def test_optimal_hedge_endpoint(client) -> None:
-    response = client.post(
-        "/api/risk-assessment/optimal-hedge",
-        json={
-            "market_code": "ERCOT_NORTH",
-            "position_gbp": 10000,
-            "horizon_hours": 6,
-            "direction": "long",
-            "n_paths": 500,
-        },
-    )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert 0.0 <= body["hedge_ratio"] <= 1.0
-    assert body["risk_after_gbp"] <= body["risk_before_gbp"]
 
 
 def test_portfolio_risk_endpoint(client) -> None:

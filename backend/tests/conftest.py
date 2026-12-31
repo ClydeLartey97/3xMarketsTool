@@ -1,9 +1,11 @@
 from collections.abc import Generator
+from datetime import datetime, timezone
 import os
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_threex.db")
-os.environ.setdefault("DEMO_MODE", "true")
-os.environ.setdefault("EIA_API_KEY", "")
+# No start-up loading: tests never fetch real prices.
+os.environ["SKIP_STARTUP_SEED"] = "true"
+os.environ["REAL_DATA_SINCE"] = "2000-01-01T00:00:00+00:00"
 os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 
 import pytest
@@ -15,13 +17,20 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.db.base import Base
 from app.core.rate_limit import limiter
 from app.db.session import get_db
+from app.ingestion import provenance
 from app.ingestion.seeds import seed_database
 from app.main import app
 from app.models import User
+from app.services import fx
 from app.services.auth import create_access_token, hash_password
+from app.services.correlation import invalidate_correlation_cache
+from app.services.forecast_service import invalidate_forecast_cache
+from tests.market_fixture import SOURCE, add_market_data
+
+provenance.REAL_SOURCES.add(SOURCE)
 
 
-SQLALCHEMY_DATABASE_URL = "sqlite:///./test_threex.db"
+SQLALCHEMY_DATABASE_URL = os.environ["DATABASE_URL"]
 engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 TEST_USER_EMAIL = "test@3x.local"
@@ -29,12 +38,17 @@ TEST_USER_PASSWORD = "test-password"
 
 
 @pytest.fixture(autouse=True)
-def setup_db() -> Generator[None, None, None]:
+def setup_db(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    monkeypatch.setattr(fx, "ecb_rates", lambda: (datetime.now(timezone.utc).date(), {"USD": 1.10, "GBP": 0.85}))
+    fx.invalidate_fx_cache()
+    invalidate_forecast_cache()
+    invalidate_correlation_cache()
     limiter.limiter.storage.reset()
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
     with TestingSessionLocal() as db:
         seed_database(db)
+        add_market_data(db)
     yield
     Base.metadata.drop_all(bind=engine)
 

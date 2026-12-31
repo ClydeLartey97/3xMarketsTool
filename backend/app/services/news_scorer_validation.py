@@ -74,7 +74,6 @@ def heuristic_predict(record: GoldenRecord) -> dict[str, Any]:
                 summary=body,
                 source="golden",
                 published_at=datetime.now(timezone.utc),
-                credibility=90.0,
             )
         ],
         events_summary,

@@ -1,17 +1,16 @@
 "use client";
-/** The current position under each stress scenario, next to the base case. */
+/** The current position if a past price move happened again, next to the base case. */
 import { PanelMessage } from "@/components/panel-message";
 import type { RiskAssessment } from "@/lib/api";
-import { formatGbp, formatPercent, toneClass } from "@/lib/format";
-import { RISK_SCENARIOS, scenarioLabel } from "@/lib/risk-scenarios";
+import { formatGbp, formatPercent, formatPrice, formatUtc, toneClass } from "@/lib/format";
+import { scenarioLabel } from "@/lib/risk-scenarios";
+import type { ScenarioOutcome } from "@/types/domain";
 
-/** "Price +4% now, then +0.4% an hour. Volatility ×1.25." */
-function describeShock(name: string): string | null {
-  const shock = RISK_SCENARIOS.find((scenario) => scenario.name === name);
-  if (!shock) return null;
-  const now = (shock.spot_shock_pct * 100).toFixed(0);
-  const hourly = (shock.drift_shift * 100).toFixed(1);
-  return `Price +${now}% at once, then drifting +${hourly}% an hour. Volatility ×${shock.sigma_multiplier}.`;
+/** "Price up 41.20 EUR in 24h, as on 12 Dec, 17:00 UTC." */
+function describeMove(scenario: ScenarioOutcome, horizon: number, currency: string): string | null {
+  if (typeof scenario.price_move !== "number" || !scenario.happened_at) return null;
+  const way = scenario.price_move < 0 ? "down" : "up";
+  return `Price ${way} ${formatPrice(Math.abs(scenario.price_move), currency)} in ${horizon}h, as it was by ${formatUtc(scenario.happened_at)}.`;
 }
 
 export function ScenarioCards({
@@ -27,14 +26,14 @@ export function ScenarioCards({
     return <PanelMessage>{loading ? "Running scenarios…" : "Scenarios appear once the assessment has run."}</PanelMessage>;
   }
   if (data.scenarios.length === 0) {
-    return <PanelMessage onRetry={onRetry}>Scenario results aren&apos;t available right now.</PanelMessage>;
+    return <PanelMessage onRetry={onRetry}>There isn&apos;t enough price history here to measure past moves.</PanelMessage>;
   }
 
   const rows = [
     {
       name: "base",
       label: "Base case",
-      detail: "The model's forecast with no shock.",
+      detail: "The model's forecast.",
       risk: data.risk_gbp,
       likely: data.likely_gbp,
       upside: data.upside_gbp,
@@ -43,7 +42,7 @@ export function ScenarioCards({
     ...data.scenarios.map((scenario) => ({
       name: scenario.name,
       label: scenarioLabel(scenario.name),
-      detail: describeShock(scenario.name),
+      detail: describeMove(scenario, data.horizon_hours, data.price_currency),
       risk: scenario.risk_gbp,
       likely: scenario.likely_gbp,
       upside: scenario.upside_gbp,
@@ -56,8 +55,8 @@ export function ScenarioCards({
   return (
     <>
       <p className="mb-3 max-w-2xl text-[13px] text-ink/65">
-        The same position if one of these happened now. All four push prices up, so they help a long
-        position and hurt a short one.
+        The same position if a move this market has really made in the last 30 days happened again. Moves are on top of
+        the usual daily pattern.
       </p>
       <div className="overflow-x-auto border border-seam">
         <table className="w-full border-collapse text-[13px]">
@@ -75,11 +74,11 @@ export function ScenarioCards({
               <tr key={row.name} className={`border-b border-seam last:border-b-0 ${row.name === "base" ? "bg-surface/60" : ""}`}>
                 <th scope="row" className="min-w-[9rem] px-3 py-2.5 text-left font-normal text-ink">
                   {row.label}
-                  {row.detail ? <span className="mt-0.5 hidden text-[12px] text-ink/60 sm:block">{row.detail}</span> : null}
+                  {row.detail ? <span className="mt-0.5 block text-[12px] text-ink/60">{row.detail}</span> : null}
                 </th>
                 <td className={`${num} text-price-dn`}>{formatGbp(row.risk)}</td>
                 <td className={`${num} ${toneClass(row.likely)}`}>{formatGbp(row.likely, true)}</td>
-                <td className={`${num} text-price-up`}>{formatGbp(row.upside, true)}</td>
+                <td className={`${num} ${toneClass(row.upside)}`}>{formatGbp(row.upside, true)}</td>
                 <td className={`${num} text-ink/80`}>{formatPercent(row.loss)}</td>
               </tr>
             ))}

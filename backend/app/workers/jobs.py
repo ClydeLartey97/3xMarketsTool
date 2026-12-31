@@ -19,6 +19,7 @@ settings = get_settings()
 def refresh_all_markets() -> dict[str, Any]:
     """Refresh real data + RSS news for every configured market."""
     from app.ingestion.news_rss import ingest_rss_feeds
+    from app.ingestion.provenance import real_prices
     from app.ingestion.real_data import populate_market_real_data
     from app.models import Market, PricePoint
     from app.services.alert_service import refresh_alerts_for_market
@@ -37,14 +38,15 @@ def refresh_all_markets() -> dict[str, Any]:
                     db=db,
                     market=market,
                     market_code=market.code,
-                    eia_api_key=settings.eia_api_key,
-                    days=1,
                 )
+                # Release the write lock before the forecast, and keep the data
+                # even if the forecast fails.
+                db.commit()
                 invalidate_forecast_cache(market.code)
                 run_forecast_for_market(db, market, horizon_hours=48, use_cache=False)
                 latest_price = db.scalar(
                     select(PricePoint)
-                    .where(PricePoint.market_id == market.id)
+                    .where(PricePoint.market_id == market.id, real_prices())
                     .order_by(PricePoint.timestamp.desc())
                     .limit(1)
                 )
@@ -82,6 +84,7 @@ def refresh_all_markets() -> dict[str, Any]:
                 )
                 refreshed += 1
             except Exception as exc:
+                db.rollback()
                 failures.append(market.code)
                 logger.exception("Refresh failed for %s: %s", market.code, exc)
 

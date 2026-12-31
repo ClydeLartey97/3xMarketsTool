@@ -31,6 +31,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.ingestion.provenance import real_events
+from app.ingestion.real_data import latest_real_price_at, market_data_status
 from app.models import Event, Market
 from app.services.decision_diary import list_decisions
 from app.services.risk_calibration import risk_calibration_for_market
@@ -86,7 +88,7 @@ class RadarItem:
     likely_gbp: float
     upside_gbp: float
     edge_score: float         # reused verbatim from assess_risk
-    confidence: float
+    confidence: float | None
     regime: str
     catalyst_severity: float
     calibration_status: str   # honest | understating | overstating | collecting | unknown
@@ -136,7 +138,7 @@ def _imminent_event(
     rows = list(
         db.scalars(
             select(Event)
-            .where(Event.market_id == market_id)
+            .where(Event.market_id == market_id, real_events())
             .order_by(Event.created_at.desc())
             .limit(50)
         ).all()
@@ -165,7 +167,7 @@ def _imminent_event(
     if best_hours and best_hours >= 1:
         reason = f"{label} catalyst in {best_hours:.0f}h"
     else:
-        reason = f"{label} catalyst active now"
+        reason = f"In the news in the last {horizon_hours} hours: {label}"
     hours_out = round(best_hours, 1) if best_hours is not None else None
     return hours_out, reason
 
@@ -227,7 +229,7 @@ def _score_item(
         likely_gbp=likely,
         upside_gbp=float(result.get("upside_gbp", 0.0) or 0.0),
         edge_score=round(edge, 3),
-        confidence=round(float(result.get("confidence", 0.0) or 0.0), 3),
+        confidence=result.get("confidence"),
         regime=str(result.get("regime", "unknown")),
         catalyst_severity=round(catalyst_sev, 3),
         calibration_status=cal_status,
@@ -355,14 +357,18 @@ def compute_radar(
         {
           "generated_at": datetime,
           "horizon_hours": int,
-          "universe_count": int,
+          "universe_count": int,        # markets with a live price
+          "no_live_price": list[str],   # left out: no published price to scan
           "failed": list[str],          # market codes that errored out
           "opportunities": list[dict],  # RadarItem dicts, radar_score desc
           "threats": list[dict],        # RadarItem dicts, catalyst-first then risk
         }
     """
     now = datetime.now(timezone.utc)
-    markets = list(db.scalars(select(Market).order_by(Market.code.asc())).all())
+    markets, no_live_price = [], []
+    for market in db.scalars(select(Market).order_by(Market.code.asc())).all():
+        ready = market_data_status(market.code, latest_real_price_at(db, market.id), now) == "ready"
+        (markets if ready else no_live_price).append(market)
     opportunities: list[RadarItem] = []
     generic_threats: list[RadarItem] = []
     failed: list[str] = []
@@ -401,6 +407,7 @@ def compute_radar(
         "horizon_hours": horizon_hours,
         "universe_count": len(markets),
         "failed": failed,
+        "no_live_price": [market.code for market in no_live_price],
         "opportunities": [asdict(i) for i in opportunities[:RADAR_TOP_N]],
         "threats": [asdict(i) for i in threats[:RADAR_TOP_N]],
     }

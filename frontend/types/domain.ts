@@ -49,17 +49,10 @@ export type EventItem = {
   zone: string | null;
   node: string | null;
   magnitude_mw: number | null;
-  duration_hours_estimate: number | null;
-  duration_hours_p10: number | null;
-  duration_hours_p90: number | null;
   analogue_event_ids: number[];
   classifier_version: string;
-  start_time: string | null;
-  expected_end_time: string | null;
   severity: string;
-  confidence: number;
   price_direction: string;
-  estimated_price_impact_pct: number | null;
   rationale: string;
   created_at: string;
 };
@@ -76,8 +69,6 @@ export type NewsArticle = {
   source_url: string;
   source_language: string;
   is_auto_translated: boolean;
-  credibility_rating: number;
-  credibility_label: string;
   published_at: string;
   event_type: string | null;
   price_direction: string | null;
@@ -91,8 +82,6 @@ export type NewsSource = {
   language: string;
   country: string;
   coverage: string[];
-  credibility_rating: number;
-  credibility_label: string;
   notes: string;
 };
 
@@ -170,6 +159,9 @@ export type ScenarioOutcome = {
   likely_gbp: number;
   upside_gbp: number;
   prob_loss: number;
+  /** How far the price really moved, and when that move ended. */
+  price_move?: number | null;
+  happened_at?: string | null;
 };
 
 export type DecisionGate = {
@@ -212,7 +204,8 @@ export type RiskAssessment = {
   price_currency: string;
   n_paths: number;
   edge_score: number;
-  confidence: number;
+  /** Share of held-out hours the model called correctly. Null if not measured. */
+  confidence: number | null;
   regime: string;
   catalyst_severity: number;
   asymmetry: number;
@@ -225,13 +218,3 @@ export type RiskAssessment = {
   decision_gate: DecisionGate;
 };
 
-export type OptimalHedgeResponse = {
-  market_code: string;
-  hedge_ratio: number;
-  unhedged_ratio: number;
-  risk_before_gbp: number;
-  risk_after_gbp: number;
-  likely_cost_gbp: number;
-  current_assessment: RiskAssessment;
-  hedged_assessment: RiskAssessment;
-};

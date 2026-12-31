@@ -22,7 +22,7 @@ export default async function EventsPage() {
     <main>
       <PageHeader
         title="Events"
-        description="Outages, weather and policy changes picked out of the news, with the estimated effect on prices."
+        description="Outages, weather and policy changes picked out of the news. Severity and direction are our reading of the wording, not a measured effect on prices."
         meta="Updates every 3 hours"
       />
       {events.length > 0 ? (

@@ -7,6 +7,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ingestion.provenance import real_prices
 from app.models import Market, PricePoint
 
 
@@ -39,7 +40,7 @@ def get_correlation_matrix(
         prices = list(
             db.scalars(
                 select(PricePoint)
-                .where(PricePoint.market_id == market.id, PricePoint.timestamp >= since)
+                .where(PricePoint.market_id == market.id, real_prices(), PricePoint.timestamp >= since)
                 .order_by(PricePoint.timestamp.asc())
             ).all()
         )
@@ -51,7 +52,7 @@ def get_correlation_matrix(
         return {}
 
     frame = pd.DataFrame(returns_by_market).dropna(how="all")
-    corr = frame.corr(min_periods=24).replace([np.inf, -np.inf], np.nan).fillna(0.0)
+    corr = frame.corr(min_periods=24).replace([np.inf, -np.inf], np.nan)
     for code in corr.columns:
         corr.loc[code, code] = 1.0
 
@@ -59,6 +60,7 @@ def get_correlation_matrix(
         row_code: {
             col_code: round(float(np.clip(corr.loc[row_code, col_code], -1.0, 1.0)), 6)
             for col_code in corr.columns
+            if np.isfinite(corr.loc[row_code, col_code])
         }
         for row_code in corr.index
     }

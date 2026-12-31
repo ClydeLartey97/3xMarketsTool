@@ -93,8 +93,8 @@ def simulate_price_paths(cfg: SimConfig) -> SimResult:
 
     # Prepend a column of zeros so paths[:, 0] == spot.
     log_paths = np.concatenate([np.zeros((n, 1)), log_paths], axis=1)
-    # Demo/synthetic markets can occasionally combine high hourly volatility,
-    # heavy tails, and drift into extreme log paths. Keep those rare paths
+    # High hourly volatility, heavy tails and drift can occasionally combine
+    # into extreme log paths. Keep those rare paths
     # finite so API responses remain JSON-safe while preserving tail ordering.
     log_paths = np.nan_to_num(
         log_paths,

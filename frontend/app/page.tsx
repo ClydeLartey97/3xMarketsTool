@@ -33,12 +33,22 @@ export default async function HomePage() {
     <main>
       <MarketsTable overview={overview} renderedAt={renderedAt} />
 
-      <div className="mt-6 flex flex-wrap justify-between gap-x-6 gap-y-1 text-[12px] text-ink/60">
-        <span>
-          Sources: ELEXON BMRS (GB), EIA demand, Open-Meteo weather, CME NG=F gas. Other markets
-          are modelled from fundamentals.
-        </span>
-        <span>
+      <div className="mt-6 space-y-1.5 text-[12px] text-ink/60">
+        <p className="max-w-4xl">
+          Prices are as published by{" "}
+          <SourceLink href="https://bmrs.elexon.co.uk/market-index-prices">Elexon</SourceLink> (Great Britain),{" "}
+          <SourceLink href="https://www.smard.de/en">Bundesnetzagentur | SMARD.de</SourceLink> (Germany and France),{" "}
+          <SourceLink href="https://www.elprisetjustnu.se/">elprisetjustnu.se</SourceLink> (Sweden) and{" "}
+          <SourceLink href="https://www.nyiso.com/energy-market-operational-data">NYISO</SourceLink> (New York). Texas,
+          PJM and New England have no live price yet, so theirs are blank.
+        </p>
+        <p className="max-w-4xl">
+          Wind, solar and demand: Elexon, Sheffield Solar PV_Live, SMARD.de, RTE, eSett and NYISO. Weather:{" "}
+          <SourceLink href="https://open-meteo.com/">Open-Meteo</SourceLink>. Exchange rates: European Central Bank.
+          Forecasts, spike chances and risk figures are our own calculations from these.
+        </p>
+        <p>Contains BMRS data © Elexon Limited copyright and database right {new Date().getFullYear()}.</p>
+        <p>
           <a
             href="https://www.linkedin.com/in/clydelartey/"
             target="_blank"
@@ -47,8 +57,16 @@ export default async function HomePage() {
           >
             Clyde Lartey
           </a>
-        </span>
+        </p>
       </div>
     </main>
+  );
+}
+
+function SourceLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
+      {children}
+    </a>
   );
 }

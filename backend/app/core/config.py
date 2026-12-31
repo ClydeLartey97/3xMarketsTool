@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from functools import lru_cache
 
 from pydantic import Field, SecretStr
@@ -18,12 +19,13 @@ class Settings(BaseSettings):
     )
     default_market_code: str = "ERCOT_NORTH"
     default_timezone: str = "America/Chicago"
-    seed_days: int = 14
-    demo_mode: bool = Field(default=False, alias="DEMO_MODE")
+    # Before this moment the app ran on generated prices. Risk reads and saved
+    # positions older than this are kept but never scored.
+    real_data_since: datetime = Field(
+        default=datetime(2026, 12, 31, 16, 30, tzinfo=timezone.utc),
+        alias="REAL_DATA_SINCE",
+    )
     skip_startup_seed: bool = Field(default=False, alias="SKIP_STARTUP_SEED")
-
-    # Real data API keys (optional — app degrades gracefully without them)
-    eia_api_key: str = Field(default="", alias="EIA_API_KEY")
 
     # Optional Power BI embedded analytics configuration.
     power_bi_tenant_id: str = Field(default="", alias="POWER_BI_TENANT_ID")

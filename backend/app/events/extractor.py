@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 import re
 
 
@@ -16,7 +16,6 @@ class ExtractedEvent:
     start_time: datetime | None
     expected_end_time: datetime | None
     severity: str
-    confidence: float
     price_direction: str
     rationale: str
     zone: str | None = None
@@ -26,7 +25,7 @@ class ExtractedEvent:
     duration_hours_p10: float | None = None
     duration_hours_p90: float | None = None
     analogue_event_ids: list[int] | None = None
-    classifier_version: str = "heuristic-v2"
+    classifier_version: str = "heuristic-v3"
 
 
 EVENT_PATTERNS: dict[str, dict[str, object]] = {
@@ -114,7 +113,15 @@ NODE_MAP = {
 }
 
 
-def extract_primary_event(title: str, body: str, market_region: str = "ERCOT") -> ExtractedEvent | None:
+REGION_NOT_STATED = "Region not stated"
+
+
+def _mentions(text: str, phrase: str) -> bool:
+    """Whole words only: "uk" is not in "Duke", nor "cap" in "capacity"."""
+    return re.search(rf"\b{re.escape(phrase)}\b", text) is not None
+
+
+def extract_primary_event(title: str, body: str, market_region: str = REGION_NOT_STATED) -> ExtractedEvent | None:
     haystack = f"{title} {body}".lower()
 
     matched_type = None
@@ -133,41 +140,27 @@ def extract_primary_event(title: str, body: str, market_region: str = "ERCOT") -
     capacity = float(capacity_match.group(1)) if capacity_match else None
 
     severity = "medium"
-    confidence = 0.68
     if capacity and capacity >= 700:
         severity = "high"
-        confidence = 0.86
     elif "emergency" in haystack or "scarcity" in haystack:
         severity = "high"
-        confidence = 0.82
-    elif "advisory" in haystack or "watch" in haystack:
-        severity = "medium"
-        confidence = 0.64
-    elif matched_type == "demand_shock":
-        severity = "medium"
-        confidence = 0.76
 
     region = market_region
     for key, mapped in REGION_MAP.items():
-        if key in haystack:
+        if _mentions(haystack, key):
             region = mapped
             break
     node = None
     for key, mapped in NODE_MAP.items():
-        if key in haystack:
+        if _mentions(haystack, key):
             node = mapped
             break
 
     direction = str(matched_pattern["price_direction"])
-    if matched_type == "regulatory_policy_announcement" and "cap" in haystack:
+    if matched_type == "regulatory_policy_announcement" and _mentions(haystack, "cap"):
         direction = "bearish"
     if "return to service" in haystack:
         direction = "bearish"
-
-    now = datetime.now(timezone.utc)
-    duration_hours = 8.0 if severity == "high" else 4.0
-    start_time = now
-    expected_end_time = now + timedelta(hours=duration_hours)
 
     rationale = (
         f"Tagged as {matched_type.replace('_', ' ')} for {region} based on market-specific keywords"
@@ -184,15 +177,12 @@ def extract_primary_event(title: str, body: str, market_region: str = "ERCOT") -
         zone=region,
         node=node,
         magnitude_mw=capacity,
-        duration_hours_estimate=duration_hours,
-        duration_hours_p10=round(duration_hours * 0.5, 2),
-        duration_hours_p90=round(duration_hours * 1.5, 2),
         analogue_event_ids=[],
-        classifier_version="heuristic-v2",
-        start_time=start_time,
-        expected_end_time=expected_end_time,
+        classifier_version="heuristic-v3",
+        # Articles rarely say when it starts or ends, so neither is guessed.
+        start_time=None,
+        expected_end_time=None,
         severity=severity,
-        confidence=confidence,
         price_direction=direction,
         rationale=rationale,
     )

@@ -47,4 +47,4 @@ def test_switching_active_forecaster_changes_model_version(db_session, monkeypat
 
     get_settings.cache_clear()
     assert gbr_model_version != naive_model_version
-    assert naive_model_version == "naive-persistence-24h-v1"
+    assert naive_model_version == "naive-persistence-24h-v1/real-1"

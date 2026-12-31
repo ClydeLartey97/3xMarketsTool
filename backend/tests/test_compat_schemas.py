@@ -33,14 +33,8 @@ REQUIRED_DASHBOARD_TOP_LEVEL = {
 
 REQUIRED_DASHBOARD_KEY_METRICS = {
     "avg_price_24h",
-    "avg_spike_probability_12h",
     "high_severity_events",
-    "model_mae",
-    "model_rmse",
-    "directional_accuracy",
-    "spike_precision",
     "data_freshness_minutes",
-    "synthetic_share_24h",
 }
 
 REQUIRED_RISK_TOP_LEVEL = {
@@ -282,7 +276,7 @@ def test_risk_calibration_endpoint_shape(client, db_session) -> None:
         "calibration_status",
     ):
         assert key in body, f"calibration response missing {key}"
-    assert body["calibration_status"] in {"honest", "understating", "overstating"}
+    assert body["calibration_status"] in {"collecting", "honest", "understating", "overstating"}
 
 
 def test_decisions_endpoint_shape(client) -> None:

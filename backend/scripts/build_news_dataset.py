@@ -44,7 +44,6 @@ class SourceArticle:
     source_family: str
     source_url: str
     published_at: datetime
-    credibility: float
     market_code: str
     source_kind: str
 
@@ -67,31 +66,26 @@ SOURCE_FAMILIES = [
         "family": "ferc_elibrary",
         "name": "FERC eLibrary",
         "url": "https://elibrary.ferc.gov/eLibrary/search",
-        "credibility": 99,
     },
     {
         "family": "entsoe_unavailability",
         "name": "ENTSO-E Transparency Platform",
         "url": "https://transparency.entsoe.eu/",
-        "credibility": 98,
     },
     {
         "family": "elexon_boa",
         "name": "ELEXON BOA",
         "url": "https://data.elexon.co.uk/bmrs/api/v1/datasets/BOALF",
-        "credibility": 99,
     },
     {
         "family": "reuters_public_rss",
         "name": "Reuters Energy",
         "url": "https://www.reutersagency.com/feed/?best-topics=energy&post_type=best",
-        "credibility": 98,
     },
     {
         "family": "argus_public_rss",
         "name": "Argus Media Power",
         "url": "https://www.argusmedia.com/en/news-and-insights/rss",
-        "credibility": 93,
     },
 ]
 
@@ -156,13 +150,11 @@ def collect_public_rss(max_per_feed: int = 60) -> list[SourceArticle]:
             "key": "reuters_energy_public",
             "url": SOURCE_FAMILIES[3]["url"],
             "name": SOURCE_FAMILIES[3]["name"],
-            "credibility": SOURCE_FAMILIES[3]["credibility"],
         },
         {
             "key": "argus_power_public",
             "url": SOURCE_FAMILIES[4]["url"],
             "name": SOURCE_FAMILIES[4]["name"],
-            "credibility": SOURCE_FAMILIES[4]["credibility"],
         },
     ]
     rows: list[SourceArticle] = []
@@ -190,7 +182,6 @@ def collect_public_rss(max_per_feed: int = 60) -> list[SourceArticle]:
                     source_family=str(feed["key"]),
                     source_url=str(getattr(entry, "link", feed["url"])),
                     published_at=_entry_time(entry),
-                    credibility=float(feed["credibility"]),
                     market_code=_guess_market_code(f"{title} {body}"),
                     source_kind="public_rss",
                 )
@@ -234,7 +225,6 @@ def collect_elexon_boa(days: int = 7, max_rows: int = 500) -> list[SourceArticle
                 source_family="elexon_boa",
                 source_url=f"{SOURCE_FAMILIES[2]['url']}#row-{index}",
                 published_at=end,
-                credibility=99.0,
                 market_code="GB_POWER",
                 source_kind="elexon_api",
             )
@@ -278,7 +268,6 @@ def collect_entsoe_unavailability(days: int = 7, max_rows: int = 500) -> list[So
                 source_family="entsoe_unavailability",
                 source_url="https://web-api.tp.entsoe.eu/api",
                 published_at=end,
-                credibility=98.0,
                 market_code="EPEX_DE",
                 source_kind="entsoe_api",
             )
@@ -318,7 +307,6 @@ def collect_ferc_daily_filings(days: int = 7, max_rows: int = 500) -> list[Sourc
                 source_family="ferc_elibrary",
                 source_url=str(item.get("url") or SOURCE_FAMILIES[0]["url"]),
                 published_at=datetime.now(timezone.utc),
-                credibility=99.0,
                 market_code=_guess_market_code(f"{title} {body}"),
                 source_kind="ferc_elibrary",
             )
@@ -353,7 +341,6 @@ def generate_bootstrap_articles(target_rows: int, start_index: int = 0) -> list[
                 source_family=str(source["family"]),
                 source_url=f"{source['url']}#silver-{index}",
                 published_at=now - timedelta(hours=index % (24 * 365)),
-                credibility=float(source["credibility"]),
                 market_code=str(market["code"]),
                 source_kind="bootstrap_template",
             )
@@ -365,7 +352,6 @@ def build_records(
     articles: list[SourceArticle],
     *,
     target_rows: int = 5000,
-    min_confidence: float = 0.55,
 ) -> list[dict[str, Any]]:
     seen: set[str] = set()
     records: list[dict[str, Any]] = []
@@ -383,7 +369,7 @@ def build_records(
         if digest in seen:
             continue
         seen.add(digest)
-        record = label_article(article, record_id=digest, min_confidence=min_confidence)
+        record = label_article(article, record_id=digest)
         if record:
             records.append(record)
     return records
@@ -393,10 +379,11 @@ def label_article(
     article: SourceArticle,
     *,
     record_id: str | None = None,
-    min_confidence: float = 0.55,
 ) -> dict[str, Any] | None:
     event = extract_primary_event(article.title, article.body, _market_region(article.market_code))
-    events_summary = [_event_summary(event)] if event else []
+    if event is None:
+        return None
+    events_summary = [_event_summary(event)]
     score = _score_heuristic(
         [
             ScoredArticle(
@@ -404,14 +391,10 @@ def label_article(
                 summary=article.body,
                 source=article.source_name,
                 published_at=article.published_at,
-                credibility=article.credibility,
             )
         ],
         events_summary,
     )
-    label_confidence = max(float(score.get("confidence", 0.0)), event.confidence if event else 0.0)
-    if label_confidence < min_confidence:
-        return None
     label_dict = {
         "event_type": event.event_type if event else "no_event",
         "asset_type": event.asset_type if event else "none",
@@ -420,13 +403,10 @@ def label_article(
         "capacity_impact_mw": event.capacity_impact_mw if event else None,
         "duration_hours_estimate": _duration_hours(event),
         "severity": event.severity if event else "low",
-        "event_confidence": round(event.confidence if event else 0.0, 3),
         "catalyst_severity": score["catalyst_severity"],
         "asymmetry": score["asymmetry"],
         "tail_multiplier": score["tail_multiplier"],
         "regime": score["regime"],
-        "scorer_confidence": score["confidence"],
-        "label_confidence": round(label_confidence, 3),
         "provider": score.get("provider", "heuristic"),
         "silver_label": True,
     }
@@ -440,7 +420,6 @@ def label_article(
             "source_kind": article.source_kind,
             "source_url": article.source_url,
             "published_at": article.published_at.isoformat(),
-            "credibility": article.credibility,
             "market_code": article.market_code,
         },
     }
@@ -466,7 +445,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Build silver-labelled news_train.jsonl")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--target-rows", type=int, default=5000)
-    parser.add_argument("--min-confidence", type=float, default=0.55)
     parser.add_argument("--max-per-source", type=int, default=500)
     parser.add_argument("--no-network", action="store_true")
     args = parser.parse_args()
@@ -475,7 +453,6 @@ def main() -> None:
     records = build_records(
         articles,
         target_rows=args.target_rows,
-        min_confidence=args.min_confidence,
     )
     write_jsonl(records, args.output)
     source_counts: dict[str, int] = {}

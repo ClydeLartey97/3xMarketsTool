@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.events.extractor import EVENT_PATTERNS
+from app.ingestion.provenance import real_events
 from app.models import Event
 
 
@@ -18,6 +19,7 @@ def find_analogues(event: Event, db: Session, k: int = 5) -> list[Event]:
     candidates = list(
         db.scalars(
             select(Event)
+            .where(real_events())
             .where(Event.id != event.id)
             .order_by(Event.created_at.desc())
             .limit(500)

@@ -12,7 +12,6 @@ const navItems = [
   { href: "/", label: "Markets" },
   { href: "/positions", label: "Positions" },
   { href: "/radar", label: "Radar" },
-  { href: "/grid", label: "Grid" },
   { href: "/events", label: "Events" },
   { href: "/developer", label: "API" },
 ] as const satisfies ReadonlyArray<{ href: Route; label: string }>;

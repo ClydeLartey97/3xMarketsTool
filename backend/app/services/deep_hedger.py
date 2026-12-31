@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 
 
 MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "deep_hedger.pt"
@@ -70,18 +69,6 @@ def feature_tensor(features: HedgeFeatures | list[HedgeFeatures], torch_module: 
         for item in items
     ]
     return torch_module.tensor(rows, dtype=torch_module.float32)
-
-
-def recommend_hedge_ratio(features: HedgeFeatures, model_path: Path = MODEL_PATH) -> float:
-    try:
-        torch, _ = _load_torch()
-    except RuntimeError:
-        return _heuristic_hedge_ratio(features)
-
-    policy = load_policy(model_path)
-    with torch.no_grad():
-        ratio = float(policy(feature_tensor(features, torch))[0].item())
-    return float(np.clip(ratio, 0.0, 1.0))
 
 
 def load_policy(model_path: Path = MODEL_PATH) -> Any:
@@ -197,28 +184,3 @@ def _initialize_conservative_policy(policy: Any, torch: Any, nn: Any) -> None:
         final_layer = policy.net[-2]
         if isinstance(final_layer, nn.Linear):
             final_layer.bias.fill_(1.2)
-
-
-def _heuristic_hedge_ratio(features: HedgeFeatures) -> float:
-    """Small local fallback so the app can run without Torch installed."""
-
-    vol = np.clip(features.sigma_hourly / 0.08, 0.0, 1.0)
-    tail = np.clip((features.tail_multiplier - 1.0) / 1.5, 0.0, 1.0)
-    catalyst = np.clip(features.catalyst_severity, 0.0, 1.0)
-    asymmetry = np.clip(abs(features.asymmetry), 0.0, 1.0)
-    horizon = np.clip(features.horizon_hours / 72.0, 0.0, 1.0)
-    ratio = 0.2 + 0.25 * vol + 0.25 * tail + 0.15 * catalyst + 0.1 * asymmetry + 0.05 * horizon
-    return float(np.clip(ratio, 0.05, 0.95))
-
-
-def hedge_features_from_assessment(assessment: dict[str, Any]) -> HedgeFeatures:
-    horizon = max(float(assessment.get("horizon_hours", 1.0) or 1.0), 1.0)
-    return HedgeFeatures(
-        spot=float(assessment.get("spot_price", 100.0) or 100.0),
-        sigma_hourly=float(assessment.get("sigma_hourly_pct", 0.0) or 0.0) / 100.0,
-        drift_hourly=(float(assessment.get("expected_return_pct", 0.0) or 0.0) / 100.0) / horizon,
-        tail_multiplier=float(assessment.get("tail_multiplier", 1.0) or 1.0),
-        asymmetry=float(assessment.get("asymmetry", 0.0) or 0.0),
-        catalyst_severity=float(assessment.get("catalyst_severity", 0.0) or 0.0),
-        horizon_hours=horizon,
-    )

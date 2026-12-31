@@ -7,10 +7,18 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
+from app.ingestion.provenance import real_prices
 from app.models import Market, PricePoint, RiskAssessmentLog
 from app.services.reference_price import reference_price_at
 
 CLAIMED_BREACH_RATE = 0.05
+
+
+def uses_real_prices(timestamp: datetime) -> bool:
+    """Reads and positions saved before the switch to real data were sized on
+    generated prices, so they are never scored or counted."""
+    return _as_utc(timestamp) >= _as_utc(get_settings().real_data_since)
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -69,7 +77,7 @@ def log_risk_assessment(db: Session, result: dict[str, Any], user_id: int | None
 def _price_at_or_before(db: Session, market_id: int, timestamp: datetime) -> PricePoint | None:
     return db.scalar(
         select(PricePoint)
-        .where(PricePoint.market_id == market_id, PricePoint.timestamp <= timestamp)
+        .where(PricePoint.market_id == market_id, real_prices(), PricePoint.timestamp <= timestamp)
         .order_by(PricePoint.timestamp.desc())
         .limit(1)
     )
@@ -78,7 +86,7 @@ def _price_at_or_before(db: Session, market_id: int, timestamp: datetime) -> Pri
 def _price_at_or_after(db: Session, market_id: int, timestamp: datetime) -> PricePoint | None:
     return db.scalar(
         select(PricePoint)
-        .where(PricePoint.market_id == market_id, PricePoint.timestamp >= timestamp)
+        .where(PricePoint.market_id == market_id, real_prices(), PricePoint.timestamp >= timestamp)
         .order_by(PricePoint.timestamp.asc())
         .limit(1)
     )
@@ -96,7 +104,10 @@ def fill_matured_risk_assessment_logs(
     now_utc = _as_utc(now or datetime.now(timezone.utc))
     stmt = (
         select(RiskAssessmentLog)
-        .where(RiskAssessmentLog.realized_pnl_gbp.is_(None))
+        .where(
+            RiskAssessmentLog.realized_pnl_gbp.is_(None),
+            RiskAssessmentLog.timestamp >= _as_utc(get_settings().real_data_since),
+        )
         .order_by(RiskAssessmentLog.timestamp.asc())
         .limit(max(1, int(limit)))
     )
@@ -141,7 +152,7 @@ def risk_calibration_for_market(
     lookback_days: int = 30,
 ) -> dict[str, Any]:
     now_utc = _as_utc(now or datetime.now(timezone.utc))
-    since = now_utc - timedelta(days=lookback_days)
+    since = max(now_utc - timedelta(days=lookback_days), _as_utc(get_settings().real_data_since))
     rows = list(
         db.scalars(
             select(RiskAssessmentLog)
@@ -156,7 +167,9 @@ def risk_calibration_for_market(
     breaches = sum(1 for row in rows if float(row.realized_pnl_gbp or 0.0) <= -float(row.risk_gbp))
     actual_rate = breaches / sample_count if sample_count else 0.0
     p_value = _kupiec_pof_p_value(breaches, sample_count)
-    if sample_count == 0 or p_value >= 0.05:
+    if sample_count == 0:
+        status = "collecting"
+    elif p_value >= 0.05:
         status = "honest"
     elif actual_rate > CLAIMED_BREACH_RATE:
         status = "understating"

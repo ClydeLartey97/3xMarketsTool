@@ -1,10 +1,11 @@
 """RSS news fetcher for 3x power market platform.
 
-Pulls from public RSS feeds of high-credibility energy news sources,
+Pulls from public RSS feeds of energy news sources,
 extracts market-relevant events, and inserts into the database.
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 from datetime import datetime, timedelta, timezone
@@ -20,42 +21,36 @@ ENERGY_RSS_FEEDS = [
         "key": "eia_today",
         "url": "https://www.eia.gov/rss/todayinenergy.xml",
         "name": "EIA Today in Energy",
-        "credibility": 96,
         "label": "Official — US EIA",
     },
     {
         "key": "utility_dive",
         "url": "https://www.utilitydive.com/feeds/news/",
         "name": "Utility Dive",
-        "credibility": 88,
         "label": "Tier 2 specialist",
     },
     {
         "key": "power_mag",
         "url": "https://www.powermag.com/feed/",
         "name": "POWER Magazine",
-        "credibility": 88,
         "label": "Tier 2 specialist",
     },
     {
         "key": "canary_media",
         "url": "https://www.canarymedia.com/feed.rss",
         "name": "Canary Media",
-        "credibility": 86,
         "label": "Tier 2 specialist",
     },
     {
         "key": "nrel_news",
         "url": "https://www.nrel.gov/rss/news.xml",
         "name": "NREL News",
-        "credibility": 94,
         "label": "Official — US national lab",
     },
     {
         "key": "renewableenergyworld",
         "url": "https://www.renewableenergyworld.com/feed/",
         "name": "Renewable Energy World",
-        "credibility": 84,
         "label": "Tier 2 specialist",
     },
 ]
@@ -151,7 +146,9 @@ MARKET_ALIASES: dict[str, tuple[str, ...]] = {
 
 
 def _strip_html(text: str) -> str:
-    return _STRIP_TAGS.sub("", text or "").strip()
+    # Feeds often escape twice ("&amp;rsquo;"), and escaped tags count as tags.
+    plain = html.unescape(html.unescape(text or ""))
+    return " ".join(_STRIP_TAGS.sub("", plain).split())
 
 
 def _normalise_text(text: str) -> str:
@@ -277,8 +274,6 @@ def _fetch_feed(feed: dict, max_articles: int = 8) -> list[dict]:
             "published_at": published,
             "raw_json": {
                 "source_key": feed["key"],
-                "credibility_rating": feed["credibility"],
-                "credibility_label": feed["label"],
                 "summary": short_summary,
             },
         })
@@ -290,7 +285,6 @@ def _fetch_feed(feed: dict, max_articles: int = 8) -> list[dict]:
 def ingest_rss_feeds(db: Any, max_per_feed: int = 6) -> int:
     """Fetch all configured RSS feeds, ingest new articles, extract events."""
     from app.events.extractor import extract_primary_event
-    from app.events.impact import estimate_price_impact_pct
     from app.models import Event, Market, NewsArticle
     from sqlalchemy import select
 
@@ -334,7 +328,6 @@ def ingest_rss_feeds(db: Any, max_per_feed: int = 6) -> int:
             # Try to extract a structured market event
             extracted = extract_primary_event(art["title"], art["body"])
             if extracted:
-                impact_pct = estimate_price_impact_pct(extracted)
                 from app.services.event_analogues import populate_event_analogues
 
                 event = Event(
@@ -357,9 +350,7 @@ def ingest_rss_feeds(db: Any, max_per_feed: int = 6) -> int:
                     start_time=extracted.start_time,
                     expected_end_time=extracted.expected_end_time,
                     severity=extracted.severity,
-                    confidence=extracted.confidence,
                     price_direction=extracted.price_direction,
-                    estimated_price_impact_pct=impact_pct,
                     rationale=extracted.rationale,
                 )
                 db.add(event)

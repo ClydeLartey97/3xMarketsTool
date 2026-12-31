@@ -7,6 +7,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ingestion.provenance import real_forecasts, real_prices
+from app.ingestion.real_data import market_data_status
 from app.models import Forecast, Market, PricePoint
 
 
@@ -48,7 +50,7 @@ class MarketOverviewEntry:
 def _latest_prices(db: Session, market_id: int, limit: int = 25) -> list[PricePoint]:
     rows = db.scalars(
         select(PricePoint)
-        .where(PricePoint.market_id == market_id)
+        .where(PricePoint.market_id == market_id, real_prices())
         .order_by(PricePoint.timestamp.desc())
         .limit(limit)
     ).all()
@@ -56,7 +58,7 @@ def _latest_prices(db: Session, market_id: int, limit: int = 25) -> list[PricePo
 
 
 def _first_forecast(db: Session, market_id: int, after_timestamp=None) -> Forecast | None:
-    stmt = select(Forecast).where(Forecast.market_id == market_id)
+    stmt = select(Forecast).where(Forecast.market_id == market_id, real_forecasts())
     if after_timestamp is not None:
         stmt = stmt.where(Forecast.forecast_for_timestamp > after_timestamp)
     return db.scalar(
@@ -78,7 +80,8 @@ def build_markets_overview(db: Session) -> list[MarketOverviewEntry]:
             if last_day
             else None
         )
-        forecast = _first_forecast(db, market.id, latest.timestamp if latest else None)
+        # No real price means no forecast either: there is nothing to build on.
+        forecast = _first_forecast(db, market.id, latest.timestamp) if latest else None
         change: float | None = None
         if latest is not None and previous is not None:
             change = round(float(latest.price_value) - float(previous.price_value), 4)
@@ -92,7 +95,7 @@ def build_markets_overview(db: Session) -> list[MarketOverviewEntry]:
                 avg_price_24h=avg_price_24h,
                 next_forecast=forecast,
                 spike_probability=float(forecast.spike_probability) if forecast else None,
-                data_status=str((market.metadata_json or {}).get("data_status", "ready")),
+                data_status=market_data_status(market.code, latest.timestamp if latest else None),
                 currency=latest.currency if latest else None,
                 last_price_at=latest.timestamp if latest else None,
                 recent_prices=[round(float(p.price_value), 2) for p in last_day],

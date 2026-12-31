@@ -56,17 +56,19 @@ const KlinePriceChart = dynamic(
 
 export function MarketWorkbench({ markets, market }: { markets: Market[]; market: Market }) {
   const router = useRouter();
-  const degraded = market.data_status === "degraded";
 
   const { inputs, ready, fromOpenPosition, update } = useTradeInputs(market.code, market.id);
+  const { summary, dashboard, failed, reload } = useMarketData(market.code);
+  const prices = dashboard ?? summary;
+  // The page itself can be a few minutes old; the prices it then loads are not.
+  const status = prices?.market.data_status ?? market.data_status;
+  const noPrice = status === "unavailable";
   const { data: risk, loading, error, retry } = useRiskAssessment({
     marketCode: market.code,
     ...inputs,
-    paused: degraded || !ready,
+    paused: noPrice || !ready,
   });
 
-  const { summary, dashboard, failed, reload } = useMarketData(market.code);
-  const prices = dashboard ?? summary;
   const history = useMemo(
     () => (prices?.recent_prices ?? []).map((p) => ({ timestamp: p.timestamp, value: p.price_value })),
     [prices],
@@ -116,9 +118,10 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
 
   const lastPrice = prices?.recent_prices[prices.recent_prices.length - 1];
 
+  const noPriceMessage = <PanelMessage>There is no live price for this market.</PanelMessage>;
   const tabs: TabItem[] = [
-    { id: "scenarios", label: "Scenarios", content: <ScenarioCards data={risk} loading={loading} onRetry={retry} /> },
-    { id: "paths", label: "Simulated paths", content: <RiskPathFan data={risk} loading={loading} onRetry={retry} /> },
+    { id: "scenarios", label: "Scenarios", content: noPrice ? noPriceMessage : <ScenarioCards data={risk} loading={loading} onRetry={retry} /> },
+    { id: "paths", label: "Simulated paths", content: noPrice ? noPriceMessage : <RiskPathFan data={risk} loading={loading} onRetry={retry} /> },
     {
       id: "model",
       label: "Model inputs",
@@ -135,7 +138,7 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
           </section>
         </div>
       ) : (
-        <PanelMessage>{loading ? "Running the assessment…" : "Inputs appear once the assessment has run."}</PanelMessage>
+        <PanelMessage>{loading ? "Running the assessment…" : noPrice ? "There is no live price for this market." : "Inputs appear once the assessment has run."}</PanelMessage>
       ),
     },
     {
@@ -185,6 +188,7 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
           market={market}
           markets={markets}
           price={lastPrice}
+          status={status}
           nextHour={prices?.forecasts[0]?.point_estimate ?? prices?.latest_forecast?.point_estimate}
           onChangeMarket={(code) => router.push(`/markets/${code}${window.location.hash}` as Route)}
         />
@@ -199,7 +203,7 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
               loading={loading}
               error={error}
               onRetry={retry}
-              degraded={degraded}
+              noPrice={noPrice}
               saving={saving.busy}
               saved={saving.saved}
               saveError={saving.error}
@@ -212,7 +216,9 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
           <div className="min-w-0 space-y-6">
             <section aria-label="Price and forecast">
               <ClientErrorBoundary fallbackTitle="Chart failed to load" fallbackBody="Reload the page to try again.">
-                {prices ? (
+                {noPrice ? (
+                  <PanelMessage>There is no price chart because we have no real prices for this market.</PanelMessage>
+                ) : prices ? (
                   <KlinePriceChart
                     marketId={market.id}
                     history={history}
@@ -243,16 +249,19 @@ function MarketHeading({
   market,
   markets,
   price,
+  status,
   nextHour,
   onChangeMarket,
 }: {
   market: Market;
   markets: Market[];
   price?: { price_value: number; currency: string; timestamp: string };
+  status: string;
   nextHour?: number;
   onChangeMarket: (code: string) => void;
 }) {
   const move = price && nextHour !== undefined ? nextHour - price.price_value : null;
+  const source = market.metadata.curve_source as { label: string; url: string; price_type: string } | null | undefined;
   return (
     <header className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
       <div>
@@ -264,6 +273,20 @@ function MarketHeading({
           {market.region}
         </nav>
         <h1 className="mt-0.5 text-xl font-semibold text-ink">{market.name}</h1>
+        <p className="mt-0.5 text-[12px] text-ink/65">
+          {status === "unavailable" || !source ? (
+            "No live price: we don't have access to this market's published prices yet."
+          ) : (
+            <>
+              {source.price_type} price from{" "}
+              <a href={source.url} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-ink">
+                {source.label}
+              </a>
+              . Forecasts are our own.
+              {status === "stale" ? <span className="ml-1.5 text-price-warn">The latest price is out of date.</span> : null}
+            </>
+          )}
+        </p>
       </div>
       <div className="flex flex-wrap items-end gap-x-7 gap-y-3">
         <dl className="flex gap-x-6 sm:gap-x-7">

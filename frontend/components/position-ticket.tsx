@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useEffect, useId, useState, type Ref } from "react";
 
 import type { RiskAssessment } from "@/lib/api";
-import { capitalise, formatGbp } from "@/lib/format";
+import { capitalise, formatGbp, toneClass } from "@/lib/format";
 import { HORIZON_OPTIONS, MIN_POSITION, type TradeInputs } from "@/lib/use-trade-inputs";
 
 const POSITION_PRESETS = [1_000, 5_000, 10_000, 25_000, 100_000];
@@ -27,8 +27,8 @@ function parsePosition(text: string): number | null {
 
 const RESULTS = [
   { key: "risk_gbp", label: "Risk", note: "Average loss in the worst 5% of paths", tone: "text-price-dn", signed: false },
-  { key: "likely_gbp", label: "Likely", note: "Average across all paths", tone: "text-ink", signed: true },
-  { key: "upside_gbp", label: "Upside", note: "Only 1 path in 20 does better", tone: "text-price-up", signed: true },
+  { key: "likely_gbp", label: "Likely", note: "Average across all paths", tone: null, signed: true },
+  { key: "upside_gbp", label: "Upside", note: "Only 1 path in 20 does better", tone: null, signed: true },
 ] as const;
 
 const GATE: Record<string, { label: string; tone: string }> = {
@@ -45,8 +45,8 @@ export type PositionTicketProps = {
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  /** Too little recent data to assess this market. */
-  degraded: boolean;
+  /** No published price to assess this market with. */
+  noPrice: boolean;
   saving: boolean;
   saved: boolean;
   saveError: string | null;
@@ -63,7 +63,7 @@ export function PositionTicket({
   loading,
   error,
   onRetry,
-  degraded,
+  noPrice,
   saving,
   saved,
   saveError,
@@ -91,7 +91,7 @@ export function PositionTicket({
     `h-full flex-1 text-[13px] tabular-nums ${active ? "bg-ink text-bg" : "text-ink/70 hover:bg-surface hover:text-ink"}`;
 
   // A run takes a few seconds in production, so say so and dim old figures.
-  const working = !degraded && (loading || (!data && !error));
+  const working = !noPrice && (loading || (!data && !error));
 
   return (
     <section aria-label="Position" className="divide-y divide-seam border border-seam">
@@ -193,16 +193,16 @@ export function PositionTicket({
       </div>
 
       <div ref={resultsRef} aria-live="polite" aria-busy={loading} className="px-4 py-3.5">
-        {degraded ? (
+        {noPrice ? (
           <p className="text-[13px] text-price-warn">
-            Not enough recent prices for this market, so risk figures are hidden until the feed catches up.
+            There is no live price for this market, so there are no risk figures.
           </p>
         ) : (
           <dl className="space-y-2.5">
             {RESULTS.map((row) => (
               <div key={row.key} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3">
                 <dt className="text-[13px] text-ink">{row.label}</dt>
-                <dd className={`text-[22px] font-medium leading-tight tabular-nums ${data ? row.tone : "text-ink/50"} ${loading ? "opacity-50" : ""}`}>
+                <dd className={`text-[22px] font-medium leading-tight tabular-nums ${data ? (row.tone ?? toneClass(data[row.key])) : "text-ink/50"} ${loading ? "opacity-50" : ""}`}>
                   {data ? formatGbp(data[row.key], row.signed) : "—"}
                 </dd>
                 <dd className="col-span-2 text-[12px] text-ink/60">{row.note}</dd>
@@ -220,16 +220,16 @@ export function PositionTicket({
         ) : null}
       </div>
 
-      {data?.decision_gate && !degraded ? <Checks gate={data.decision_gate} /> : null}
+      {data?.decision_gate && !noPrice ? <Checks gate={data.decision_gate} /> : null}
 
       <div className="px-4 py-3.5">
         <button
           type="button"
           onClick={onSave}
-          disabled={!data || loading || saving || saved || invalid || degraded}
+          disabled={!data || loading || saving || saved || invalid || noPrice}
           className="h-9 w-full rounded bg-ink text-[13px] font-medium text-bg hover:bg-ink/85 disabled:cursor-not-allowed disabled:bg-ink/10 disabled:text-ink/60"
         >
-          {saving ? "Saving…" : saved ? "Saved" : working ? "Working out risk…" : "Save position"}
+          {saving ? "Saving…" : saved ? "Saved" : noPrice ? "No live price" : working ? "Working out risk…" : "Save position"}
         </button>
         <p role="status" className="mt-2 text-[12px] text-ink/60">
           {saveError ? (

@@ -66,7 +66,7 @@ function clamp(value: number, min: number, max: number) {
 }
 
 function eventTimeMs(event: EventItem) {
-  return parseUtc(event.start_time ?? event.created_at).getTime();
+  return parseUtc(event.created_at).getTime();
 }
 
 export function KlinePriceChart({
@@ -249,7 +249,7 @@ export function KlinePriceChart({
             <div className="mt-2 text-[13px]">
               <p className="font-medium">{selectedEvent.title}</p>
               <p className="mt-0.5 text-[12px] text-ink/65">
-                {formatUtc(selectedEvent.start_time ?? selectedEvent.created_at)}
+                {formatUtc(selectedEvent.created_at)}
               </p>
               <p className="mt-1 max-w-3xl text-ink/75">{selectedEvent.description}</p>
               {selectedEvent.source_url ? (
@@ -270,7 +270,13 @@ function RenewableShare({ points }: { points: MarketTimeseriesPoint[] }) {
   const known = points.filter((point) => point.wind_share !== null || point.solar_share !== null);
   if (known.length < 2) return null;
   const share = (value: number | null) => clamp(value ?? 0, 0, 1);
-  const latest = known[known.length - 1];
+  // Latest hour with a reading for each: sources publish them at different speeds,
+  // and some publish no solar figure at all.
+  const latest = (key: "wind_share" | "solar_share") => {
+    const value = known.findLast((point) => point[key] !== null)?.[key] ?? null;
+    return value === null ? "not published" : formatPercent(share(value));
+  };
+  const label = (value: number | null) => (value === null ? "not published" : formatPercent(share(value)));
   // Scale to the busiest hour, so low shares are still readable.
   const peak = Math.max(0.05, ...known.map((point) => share(point.wind_share) + share(point.solar_share)));
 
@@ -279,10 +285,10 @@ function RenewableShare({ points }: { points: MarketTimeseriesPoint[] }) {
       <div className="mb-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[12px] text-ink/70">
         <h3 className="font-medium">Wind and solar, share of demand</h3>
         <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 bg-price-info" /> Wind {formatPercent(share(latest.wind_share))}
+          <span className="h-2.5 w-2.5 bg-price-info" /> Wind {latest("wind_share")}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 bg-price-warn" /> Solar {formatPercent(share(latest.solar_share))}
+          <span className="h-2.5 w-2.5 bg-price-warn" /> Solar {latest("solar_share")}
         </span>
         <span className="text-ink/60">
           Last {known.length} hours, tallest bar {formatPercent(peak)}
@@ -292,7 +298,7 @@ function RenewableShare({ points }: { points: MarketTimeseriesPoint[] }) {
         {known.map((point) => (
           <div
             key={point.timestamp}
-            title={`${formatUtc(point.timestamp)}: wind ${formatPercent(share(point.wind_share))}, solar ${formatPercent(share(point.solar_share))}`}
+            title={`${formatUtc(point.timestamp)}: wind ${label(point.wind_share)}, solar ${label(point.solar_share)}`}
             className="flex h-full min-w-0 flex-1 flex-col justify-end"
           >
             <span className="block bg-price-warn" style={{ height: `${(share(point.solar_share) / peak) * 100}%` }} />

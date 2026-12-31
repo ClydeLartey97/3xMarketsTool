@@ -161,7 +161,15 @@ def _pnl_correlation_matrix(
             if i == j:
                 continue
             right_sign = 1.0 if right.direction.lower() == "long" else -1.0
-            market_corr = float(correlation_matrix.get(left.market_code, {}).get(right.market_code, 0.0))
+            if left.market_code == right.market_code:
+                market_corr = 1.0
+            else:
+                measured = correlation_matrix.get(left.market_code, {}).get(right.market_code)
+                if measured is None:
+                    raise ValueError(
+                        f"too few shared hours to measure how {left.market_code} and {right.market_code} move together"
+                    )
+                market_corr = float(measured)
             corr[i, j] = float(np.clip(market_corr * left_sign * right_sign, -0.99, 0.99))
     return _nearest_correlation_matrix(corr)
 

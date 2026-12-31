@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import numpy as np
@@ -33,6 +33,8 @@ logger = logging.getLogger(__name__)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.ingestion.provenance import real_articles, real_events, real_prices
+from app.ingestion.real_data import market_data_status
 from app.models import Event, Forecast, Market, NewsArticle, PricePoint
 from app.services.forecast_service import run_forecast_for_market
 from app.services.fx import fx_to_gbp
@@ -59,7 +61,6 @@ _CVAR95_T5 = 2.73
 #   - `_realised_sigma_price` uses up to `prices[-336:]` (two weeks, so every
 #     hour of the day has enough samples to estimate the daily shape)
 #   - `_recent_returns` fallback uses up to `prices[-168:]`
-#   - congestion tightness uses `prices[-24:]`
 #   - currency lookup uses `prices[-1]`
 _REALISED_VOL_WINDOW = 336
 _RISK_PRICE_HISTORY_LIMIT = 400
@@ -114,20 +115,14 @@ class RiskInputs:
     basis_direction: str = "long"
 
 
-# Canonical scenarios — keyed by name. Each one specifies a multiplicative
-# σ shift, an additive log-return drift per hour, and an instantaneous spot
-# shock (% of spot at t=0). The risk engine maps these to the simulator.
-PRESET_SCENARIOS: dict[str, ScenarioSpec] = {
-    "wind_drop_30pct":  ScenarioSpec("wind_drop_30pct",  sigma_multiplier=1.25, drift_shift=+0.0040, spot_shock_pct=+0.04),
-    "outage_2gw":       ScenarioSpec("outage_2gw",       sigma_multiplier=1.40, drift_shift=+0.0080, spot_shock_pct=+0.08),
-    "heatwave_+5C":     ScenarioSpec("heatwave_+5C",     sigma_multiplier=1.30, drift_shift=+0.0060, spot_shock_pct=+0.05),
-    "gas_spike_+50pct": ScenarioSpec("gas_spike_+50pct", sigma_multiplier=1.20, drift_shift=+0.0100, spot_shock_pct=+0.10),
+# Scenarios the site offers. Each is a price move this market has really made
+# in the window, over the same number of hours, on top of its usual daily shape.
+MEASURED_SCENARIOS: dict[str, float] = {
+    "biggest_rise": 1.0,
+    "rise_1_in_20": 0.95,
+    "fall_1_in_20": 0.05,
+    "biggest_fall": 0.0,
 }
-
-
-def _resolve_scenario(spec: ScenarioSpec) -> ScenarioSpec:
-    """If `spec.name` matches a preset, use the preset; else use spec verbatim."""
-    return PRESET_SCENARIOS.get(spec.name, spec)
 
 
 def _recent_returns(prices: list[PricePoint], window: int = 168) -> np.ndarray:
@@ -140,6 +135,29 @@ def _recent_returns(prices: list[PricePoint], window: int = 168) -> np.ndarray:
         ref = np.maximum(np.abs(values[:-1]), 1.0)
         return diffs / ref
     return np.diff(np.log(values))
+
+
+def _unusual_moves(
+    prices: list[PricePoint], horizon_hours: int, window: int = _REALISED_VOL_WINDOW
+) -> tuple[np.ndarray, list[datetime]]:
+    """Every h-hour price change in the window with the usual daily shape taken
+    out, and the hour each one ended."""
+    h = max(1, int(horizon_hours))
+    pts = prices[-window:]
+    if len(pts) < h + 24:
+        return np.array([]), []
+    values = np.array([float(p.price_value) for p in pts], dtype=float)
+    hours = np.array([_as_utc(p.timestamp).hour for p in pts], dtype=int)
+    overall = float(np.median(values))
+    profile = np.array(
+        [float(np.median(values[hours == hr])) if (hours == hr).any() else overall for hr in range(24)]
+    )
+    residual = values - profile[hours]
+    # Matched by the clock, not by position: published prices can have gaps.
+    stamps = [_as_utc(p.timestamp) for p in pts]
+    at = dict(zip(stamps, residual))
+    ended = [stamp for stamp in stamps if stamp - timedelta(hours=h) in at]
+    return np.array([at[stamp] - at[stamp - timedelta(hours=h)] for stamp in ended]), ended
 
 
 def _realised_sigma_price(
@@ -161,18 +179,9 @@ def _realised_sigma_price(
 
     Returns (σ, sample count), or (None, n) when there isn't enough history.
     """
-    h = max(1, int(horizon_hours))
-    pts = prices[-window:]
-    if len(pts) < h + 24:
+    changes, _ = _unusual_moves(prices, horizon_hours, window)
+    if changes.size == 0:
         return None, 0
-    values = np.array([float(p.price_value) for p in pts], dtype=float)
-    hours = np.array([_as_utc(p.timestamp).hour for p in pts], dtype=int)
-    overall = float(np.median(values))
-    profile = np.array(
-        [float(np.median(values[hours == hr])) if (hours == hr).any() else overall for hr in range(24)]
-    )
-    residual = values - profile[hours]
-    changes = residual[h:] - residual[:-h]
     if changes.size < 12:
         return None, int(changes.size)
     mad_sigma = 1.4826 * float(np.median(np.abs(changes - np.median(changes))))
@@ -205,7 +214,7 @@ def _convexity_drift(sigma_hourly: float, tail_multiplier: float) -> float:
 
 def _hourly_vol(returns: np.ndarray) -> float:
     if returns.size < 6:
-        return 0.06  # fallback, ~6% hourly std typical for power
+        raise ValueError("not enough published prices to measure how much this market moves")
     # Robust std via MAD-style scaling
     centered = returns - np.median(returns)
     mad = np.median(np.abs(centered))
@@ -245,7 +254,6 @@ def _build_scored_articles(news: list[NewsArticle]) -> list[ScoredArticle]:
                 summary=str(raw.get("translated_summary") or raw.get("summary") or article.body[:280] or ""),
                 source=article.source_name,
                 published_at=published,
-                credibility=float(raw.get("credibility_rating") or 70.0),
             )
         )
     return out
@@ -255,6 +263,7 @@ def _recent_market_articles(db: Session, market: Market, limit: int = 20) -> lis
     articles = list(
         db.scalars(
             select(NewsArticle)
+            .where(real_articles())
             .order_by(NewsArticle.published_at.desc())
             .limit(limit * 4)
         ).all()
@@ -304,7 +313,7 @@ def _build_decision_gate(
     data_status: str,
     calibration: dict[str, Any] | None,
     edge: float,
-    confidence: float,
+    confidence: float | None,
     likely_gbp: float,
     risk_gbp: float,
     position_gbp: float,
@@ -320,18 +329,14 @@ def _build_decision_gate(
     """
     risk_fraction = risk_gbp / max(float(position_gbp), 1.0)
     edge_component = float(np.clip((edge + 0.10) / 0.70, 0.0, 1.0))
-    confidence_component = float(np.clip(confidence, 0.0, 1.0))
     tail_component = 1.0 - float(np.clip((tail_multiplier - 1.0) / 1.25, 0.0, 0.45))
     loss_component = 1.0 - float(np.clip((prob_loss - 0.45) / 0.50, 0.0, 0.35))
     risk_component = 1.0 - float(np.clip((risk_fraction - 0.05) / 0.45, 0.0, 0.40))
 
-    score = 100.0 * (
-        0.36 * edge_component
-        + 0.24 * confidence_component
-        + 0.16 * tail_component
-        + 0.14 * loss_component
-        + 0.10 * risk_component
-    )
+    weighted = [(0.36, edge_component), (0.16, tail_component), (0.14, loss_component), (0.10, risk_component)]
+    if confidence is not None:
+        weighted.append((0.24, float(np.clip(confidence, 0.0, 1.0))))
+    score = 100.0 * sum(weight * part for weight, part in weighted) / sum(weight for weight, _ in weighted)
 
     reasons: list[str] = []
     checks: list[dict[str, Any]] = []
@@ -339,12 +344,12 @@ def _build_decision_gate(
     def add_check(label: str, status: str, value: str) -> None:
         checks.append({"label": label, "status": status, "value": value})
 
-    if data_status == "degraded":
+    if data_status != "ready":
         score = min(score, 20.0)
-        reasons.append("Market data is degraded, so the model read is blocked.")
-        add_check("Data quality", "fail", "degraded")
+        reasons.append("The newest published price is out of date.")
+        add_check("Price feed", "fail", "out of date")
     else:
-        add_check("Data quality", "pass", data_status)
+        add_check("Price feed", "pass", "up to date")
 
     calibration_status = "collecting"
     calibration_sample = 0
@@ -413,7 +418,7 @@ def _build_decision_gate(
         add_check("Capital at risk", "pass", f"{risk_fraction * 100:.1f}%")
 
     hard_block = (
-        data_status == "degraded"
+        data_status != "ready"
         or (calibration_status == "understating" and calibration_sample >= 20)
         or risk_fraction > 0.50
     )
@@ -462,26 +467,28 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     # 2) Realised vol from price history.
     # Behavior-preserving optimisation: only the most recent rows are used
     # downstream (`spot = prices[-1]`, `_recent_returns(prices)` capped at
-    # 168 rows, congestion tightness at 24 rows). We fetch the latest
+    # 168 rows). We fetch the latest
     # bounded window in descending order and reverse so existing helpers
     # see the same ascending list.
     recent_desc = list(
         db.scalars(
             select(PricePoint)
-            .where(PricePoint.market_id == market.id)
+            .where(PricePoint.market_id == market.id, real_prices())
             .order_by(PricePoint.timestamp.desc())
             .limit(_RISK_PRICE_HISTORY_LIMIT)
         ).all()
     )
     prices = list(reversed(recent_desc))
-    spot = prices[-1].price_value if prices else chosen.point_estimate
+    if not prices:
+        raise ValueError("no published price for this market")
+    spot = prices[-1].price_value
 
     # 3) LLM-conditioned context
     news = _recent_market_articles(db, market)
     events = list(
         db.scalars(
             select(Event)
-            .where(Event.market_id == market.id)
+            .where(Event.market_id == market.id, real_events())
             .order_by(Event.created_at.desc())
             .limit(10)
         ).all()
@@ -551,36 +558,6 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     if "drift_hourly" in overrides:
         drift_hourly = float(overrides["drift_hourly"])
 
-    # ── E.4 congestion-aware σ overlay ─────────────────────────────────────
-    # When the relevant export line out of this market's bus is close to
-    # its thermal limit, news/event shocks have a larger effective σ.
-    # The overlay multiplies σ_hourly by a per-market lookup keyed on the
-    # current load level (1.0 = nameplate baseline). The multiplier curve
-    # is computed offline by `app.grid.congestion` and cached.
-    congestion_multiplier = 1.0
-    congestion_meta: dict[str, Any] | None = None
-    try:
-        from app.grid.congestion import get_sensitivity
-
-        sensitivity = get_sensitivity(market.code)
-        if sensitivity is not None:
-            # Approximate the current "load level" as the ratio of the
-            # most-recent observed price to the mean of the recent
-            # history — proxy for system tightness.
-            recent_prices = [float(p.price_value) for p in prices[-24:]] if prices else []
-            recent_mean = float(np.mean(recent_prices)) if recent_prices else spot
-            tightness_ratio = float(np.clip(spot / max(recent_mean, 1e-6), 0.6, 1.4))
-            congestion_multiplier = sensitivity.multiplier_at(tightness_ratio)
-            congestion_multiplier = float(np.clip(congestion_multiplier, 1.0, 1.6))
-            congestion_meta = {
-                "bus": sensitivity.bus_name,
-                "tightness_ratio": round(tightness_ratio, 4),
-                "multiplier": round(congestion_multiplier, 4),
-            }
-            sigma_hourly *= congestion_multiplier
-    except Exception as exc:  # noqa: BLE001 — never let topology overlay crash risk
-        logger.warning("congestion overlay failed for %s: %s", market.code, exc)
-
     direction_sign = 1.0 if inputs.direction.lower() == "long" else -1.0
 
     # Position resolution + FX. Each market's prices are stored in their
@@ -630,7 +607,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         paired_recent_desc = list(
             db.scalars(
                 select(PricePoint)
-                .where(PricePoint.market_id == paired.id)
+                .where(PricePoint.market_id == paired.id, real_prices())
                 .order_by(PricePoint.timestamp.desc())
                 .limit(_RISK_PRICE_HISTORY_LIMIT)
             ).all()
@@ -650,7 +627,10 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         # Correlated shocks: ρ from the cross-market matrix; same n_paths,
         # same horizon, independent seed offset so we don't reuse base draws.
         corr_matrix = get_correlation_matrix(db)
-        rho = float(corr_matrix.get(market.code, {}).get(paired.code, 0.0))
+        measured = corr_matrix.get(market.code, {}).get(paired.code)
+        if measured is None:
+            raise ValueError(f"too few shared hours to measure how {market.code} and {paired.code} move together")
+        rho = float(measured)
         rho = float(np.clip(rho, -0.99, 0.99))
         paired_seed = (inputs.random_seed + 1_000_003) if inputs.random_seed is not None else None
         paired_cfg = SimConfig(
@@ -750,8 +730,28 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
 
     # Scenario sweeps
     scenario_outcomes: list[dict[str, Any]] = []
+    past_moves, move_ended_at = _unusual_moves(prices, inputs.horizon_hours)
     for index, spec in enumerate(inputs.scenarios or []):
-        scenario = _resolve_scenario(spec)
+        if spec.name in MEASURED_SCENARIOS:
+            if past_moves.size < 12:
+                continue  # too little history to say what is unusual here
+            rank = int(round(MEASURED_SCENARIOS[spec.name] * (past_moves.size - 1)))
+            at = int(np.argsort(past_moves, kind="stable")[rank])
+            move = float(past_moves[at])
+            per_unit = move if inputs.position_unit == "MWh" else move / ref_price
+            shifted = empirical_risk_metrics(base_pnl_gbp + direction_sign * position_native * per_unit * fx)
+            scenario_outcomes.append({
+                "name": spec.name,
+                "risk_gbp": round(shifted["cvar95_gbp"], 2),
+                "likely_gbp": round(shifted["likely_gbp"], 2),
+                "upside_gbp": round(shifted["upside_gbp"], 2),
+                "prob_loss": round(shifted["prob_loss"], 4),
+                "price_move": round(move, 2),
+                "happened_at": move_ended_at[at],
+            })
+            continue
+        # A shock the caller typed in themselves.
+        scenario = spec
         shocked_spot = max(1e-6, ref_price * (1.0 + scenario.spot_shock_pct))
         scen_cfg = SimConfig(
             n_paths=int(inputs.n_paths),
@@ -788,13 +788,15 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
     edge = 0.0
     if risk_pnl > 0:
         edge = float(np.clip(likely_pnl / risk_pnl, -2.0, 2.0))
-    confidence = float(context["confidence"]) * float(model_metrics.get("directional_accuracy", 0.5) or 0.5)
-    confidence = max(0.05, min(0.95, confidence))
+    # Share of held-out hours where the model called the direction correctly.
+    # None if it has not been measured.
+    accuracy = model_metrics.get("directional_accuracy")
+    confidence = float(accuracy) if accuracy is not None else None
 
     expected_price = float(np.mean(base_result.terminal_prices)) - price_shift
     expected_return_pct = direction_sign * (expected_price - spot) / ref_price
     sigma_return_pct = sigma_hourly * np.sqrt(max(1.0, inputs.horizon_hours))
-    data_status = str((market.metadata_json or {}).get("data_status", "ready"))
+    data_status = market_data_status(market.code, prices[-1].timestamp)
     try:
         from app.services.risk_calibration import risk_calibration_for_market
 
@@ -838,12 +840,6 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         {"key": "sigma_model_price", "label": "Model σ at horizon (price)", "value": round(sigma_model, 4),
          "unit": price_currency + "/MWh", "group": "forecast",
          "description": "Forecast-snapshot σ; widens the model's predictive band."},
-        {"key": "model_directional_accuracy", "label": "Model directional accuracy", "value": round(float(model_metrics.get("directional_accuracy", 0.0) or 0.0), 4),
-         "unit": "ratio", "group": "forecast",
-         "description": "Fraction of test rows whose direction the model called correctly."},
-        {"key": "model_mae", "label": "Model MAE", "value": round(float(model_metrics.get("mae", 0.0) or 0.0), 4),
-         "unit": price_currency + "/MWh", "group": "forecast",
-         "description": "Mean absolute error of the model on the held-out slice."},
 
         # Realised volatility group
         {"key": "sigma_hourly_realised", "label": "Realised hourly σ", "value": round(float(sigma_h), 6),
@@ -890,9 +886,6 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         {"key": "regime_score", "label": "Regime", "value": {"calm": 0.0, "trending": 0.5, "stressed": 1.0}.get(str(context["regime"]), 0.0),
          "unit": "calm=0, trending=0.5, stressed=1", "group": "llm",
          "description": "LLM read of the current regime."},
-        {"key": "llm_confidence", "label": "LLM confidence", "value": round(float(context["confidence"]), 4),
-         "unit": "[0,1]", "group": "llm",
-         "description": "How confident the scorer is in this read."},
 
         # FX group
         {"key": "fx_to_gbp", "label": "FX to GBP", "value": round(float(fx), 6),
@@ -950,21 +943,18 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         f"μ = {drift_hourly_sim:.5f}/hr (incl. −½σ²), σ = {sigma_hourly:.5f}/hr, "
         f"tail = {context['tail_multiplier']:.2f}, n_paths = {inputs.n_paths}."
     )
-    # E.4 — surface the congestion overlay alongside the LLM tail multiplier
-    # in the coefficient block so the analyst can see what the topology
-    # contributed to σ at audit time.
-    coeff_items.append({
-        "key": "congestion_multiplier",
-        "label": "Congestion σ multiplier",
-        "value": round(float(congestion_multiplier), 4),
-        "unit": "x",
-        "group": "result",
-        "description": (
-            "Topology overlay: σ inflation when the export line out of "
-            f"{(congestion_meta or {}).get('bus', '—')} is close to its thermal "
-            "limit. 1.0 = no overlay; capped at 1.6."
-        ),
-    })
+    if confidence is not None:
+        coeff_items.append({
+            "key": "model_directional_accuracy", "label": "Model directional accuracy",
+            "value": round(confidence, 4), "unit": "ratio", "group": "forecast",
+            "description": "Share of held-out hours where the model called the next hour's direction correctly.",
+        })
+    if model_metrics.get("mae") is not None:
+        coeff_items.append({
+            "key": "model_mae", "label": "Model error, one hour ahead",
+            "value": round(float(model_metrics["mae"]), 4), "unit": price_currency + "/MWh", "group": "forecast",
+            "description": "Average miss on held-out hours, forecasting one hour ahead. Later hours miss by more.",
+        })
 
     coefficients_block = {"items": coeff_items, "equation_summary": equation}
 
@@ -1003,7 +993,7 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         "price_currency": price_currency,
         "n_paths": int(inputs.n_paths),
         "edge_score": round(edge, 3),
-        "confidence": round(confidence, 3),
+        "confidence": round(confidence, 3) if confidence is not None else None,
         "regime": context["regime"],
         "catalyst_severity": context["catalyst_severity"],
         "asymmetry": context["asymmetry"],
@@ -1015,5 +1005,4 @@ def assess_risk(db: Session, inputs: RiskInputs) -> dict[str, Any]:
         "decision_gate": decision_gate,
         "price_paths": sampled_paths,
         "basis": basis_meta,
-        "congestion": congestion_meta,
     }

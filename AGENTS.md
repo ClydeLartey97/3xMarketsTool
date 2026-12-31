@@ -9,7 +9,7 @@ new contributors. Read this before changing code or deployment settings.
 electricity markets. FastAPI backend (`backend/`) + Next.js 16 frontend
 (`frontend/`). See `README.md` for features and `DEPLOYMENT.md` for hosting.
 
-## Production (as of 27 Nov 2026)
+## Production (as of 31 Dec 2026)
 
 - Frontend: Netlify → https://3xmarketstool.netlify.app (builds `frontend/` from `main`).
 - Backend: Render free web service `3xmarketstool-api`, Docker (`backend/Dockerfile`), auto-deploys from `main`.
@@ -25,12 +25,20 @@ electricity markets. FastAPI backend (`backend/`) + Next.js 16 frontend
 - Supabase: use the Session pooler URL. Direct connections are IPv6-only and fail from Render.
 - Schema changes need an Alembic migration in `backend/alembic/versions/`. Locally, `app/db/compat.py` patches missing SQLite columns, which hides missing migrations until production.
 
+### No made-up numbers (owner's rule)
+
+- Every number is either published by a named source or our own calculation from published numbers, labelled as one. If there is neither, show a gap. Never generate, interpolate or default a figure to fill a hole, tests aside.
+- `backend/app/ingestion/provenance.py` lists the sources that may be read. Every query on prices, weather, demand or forecasts must use its filters: the live database still holds old generated rows, plus `elexon-bmrs` rows from a faulty loader.
+- `data_status` is `ready`, `stale` or `unavailable`. ERCOT, PJM and ISO-NE are `unavailable` until someone gets access to their prices.
+- Scenarios are moves the market really made in the last 30 days. The news adjustment and gate weights are our own rules and the UI says so.
+- The grid endpoints return 404 while the bundle's version starts with "seed".
+
 ### Risk engine notes
 
 - Realised σ is measured on h-hour price changes after removing the hour-of-day shape (`_realised_sigma_price` in `risk_engine.py`). Don't go back to scaling hourly log returns by √h: it reads the daily shape as risk and gave 150%+ σ on low-priced markets.
 - Drift fed to the simulator includes a −½σ² convexity term so the *mean* simulated price lands on the forecast. Horizon σ is capped at 100% of the reference price.
 - £ positions are sized at `reference_price` (`app/services/reference_price.py`): the spot price, but never below half the two-week median. Dividing by a near-zero spot turned £100k into a £1.2m "gain". Anything that turns a price move into £ must use it, including realised P&L, and the frontend must use `priceForPnl`. When it applies, the gate can't clear.
-- The forecast cache is process-wide; cached rows are re-loaded into the caller's session (`_reattach_forecasts`). A "not bound to a Session" error there sends the risk endpoint to `_fallback_risk_assessment` silently — check the logs for "risk assessment fallback".
+- The forecast cache is process-wide; cached rows are re-loaded into the caller's session (`_reattach_forecasts`).
 
 ### Debugging "Couldn't load markets" on the live site
 
@@ -43,7 +51,7 @@ electricity markets. FastAPI backend (`backend/`) + Next.js 16 frontend
 - Use Node 22 and Python 3.12. On the owner's Mac, Node is Homebrew `node@22` (keg-only: `export PATH=/opt/homebrew/opt/node@22/bin:$PATH`).
 - `make setup` creates `backend/.venv` and installs everything; `make dev` runs both servers (frontend :3000, backend :8000, SQLite).
 - **The repo currently sits in `~/Documents`, which iCloud syncs.** iCloud creates conflict copies like `node_modules 2` and can break `node_modules` and the venv. If installs act strangely, move the project outside iCloud (e.g. `~/Code`). `.trash_*` folders in the repo root are moved-aside broken copies and can be deleted.
-- Checks: `cd frontend && npx tsc --noEmit && npm run lint:nocache`; backend `PYTHONPATH=. .venv/bin/python -m pytest -q`. Known failures on `main`, unrelated to recent work: `tests/test_rate_limit.py::test_rate_limits_are_per_user_and_route_specific`, and two tests expecting `sigma_price` in the forecast snapshot (`test_forecast_distribution.py::test_sigma_price_is_persisted_in_snapshot`, `test_risk_engine.py::test_band_to_sigma_round_trip_via_snapshot`).
+- Checks: `cd frontend && npx tsc --noEmit && npm run lint:nocache`; backend `PYTHONPATH=. .venv/bin/python -m pytest -q`. One known failure on `main`, unrelated to recent work: `tests/test_rate_limit.py::test_rate_limits_are_per_user_and_route_specific`.
 - Run pytest in one process: the tests share `backend/test_threex.db`, so two runs at once fail with database errors.
 - `npm run build` prerenders `/`. With the backend down it still builds, but without prices (the browser fetches them). For a full build, have the backend up plus `SERVER_AUTO_LOGIN=true` and `DEMO_USER_PASSWORD`.
 - Don't commit `frontend/next-env.d.ts` changes that point at `.next/dev/types` — the dev server rewrites it.

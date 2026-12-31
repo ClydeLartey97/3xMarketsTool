@@ -3,6 +3,8 @@ from __future__ import annotations
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
 
+from app.models import Event, WeatherPoint
+
 
 def apply_sqlite_compat_migrations(engine: Engine) -> None:
     if engine.dialect.name != "sqlite":
@@ -26,6 +28,9 @@ def apply_sqlite_compat_migrations(engine: Engine) -> None:
             if "closed_at" not in columns:
                 connection.execute(text("ALTER TABLE risk_assessment_log ADD COLUMN closed_at DATETIME"))
 
+        if "weather_points" in table_names:
+            _allow_nulls(connection, WeatherPoint.__table__, "wind_generation_estimate")
+
         if "events" not in table_names:
             return
         event_columns = {column["name"] for column in inspector.get_columns("events")}
@@ -44,3 +49,30 @@ def apply_sqlite_compat_migrations(engine: Engine) -> None:
         for column, sql in event_column_sql.items():
             if column not in event_columns:
                 connection.execute(text(sql))
+        _allow_nulls(connection, Event.__table__, "confidence")
+
+
+def _allow_nulls(connection, table, column: str) -> None:
+    """SQLite cannot drop NOT NULL, so copy the table (migration 20261231_0005)."""
+    inspector = inspect(connection)
+    existing = {item["name"]: item for item in inspector.get_columns(table.name)}
+    if existing[column]["nullable"]:
+        return
+    names = ", ".join(item.name for item in table.columns if item.name in existing)
+    old = f"{table.name}_old"
+    indexes = inspector.get_indexes(table.name)
+    for index in indexes:
+        connection.execute(text(f'DROP INDEX IF EXISTS "{index["name"]}"'))
+    # Without this, renaming a table also rewrites the foreign keys that point at it.
+    connection.execute(text("PRAGMA legacy_alter_table=ON"))
+    connection.execute(text(f"ALTER TABLE {table.name} RENAME TO {old}"))
+    connection.execute(text("PRAGMA legacy_alter_table=OFF"))
+    table.create(connection)
+    connection.execute(text(f"INSERT INTO {table.name} ({names}) SELECT {names} FROM {old}"))
+    connection.execute(text(f"DROP TABLE {old}"))
+    created = {index["name"] for index in inspect(connection).get_indexes(table.name)}
+    for index in indexes:
+        if index["name"] not in created:
+            unique = "UNIQUE " if index["unique"] else ""
+            columns = ", ".join(index["column_names"])
+            connection.execute(text(f'CREATE {unique}INDEX "{index["name"]}" ON {table.name} ({columns})'))
