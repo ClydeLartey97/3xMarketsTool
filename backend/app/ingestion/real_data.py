@@ -17,6 +17,7 @@ import pandas as pd
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.db.locks import lock_market_data
 from app.ingestion import feeds
 from app.ingestion.provenance import (
     ELEXON,
@@ -226,6 +227,7 @@ def _store(db: Session, market: Market, feed: MarketFeed, start: datetime, end: 
         if start <= stamp < complete
     }
 
+    lock_market_data(db, market.id)
     counts = {
         "prices": _upsert(db, PricePoint, real_prices(), market.id, start, prices),
         "weather": _upsert(db, WeatherPoint, real_weather(), market.id, start, weather_rows),

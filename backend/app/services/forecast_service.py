@@ -12,6 +12,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.db.locks import lock_market_data
 from app.forecasting.base import ForecastModel
 from app.forecasting.feature_builder import build_feature_frame
 from app.forecasting.model import FEATURE_COLUMNS, _Z95
@@ -292,6 +293,7 @@ def _build_forecast_for_market(
     metrics = model.train(feature_frame)
     projected = project_prices(feature_frame, model, horizon_hours)
 
+    lock_market_data(db, market.id)
     db.execute(delete(Forecast).where(Forecast.market_id == market.id))
     db.flush()
 
