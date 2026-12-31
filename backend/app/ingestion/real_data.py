@@ -205,16 +205,21 @@ def _store(db: Session, market: Market, feed: MarketFeed, start: datetime, end: 
     wind, solar, demand = optional("wind"), optional("solar"), optional("demand")
     weather_frame = data.get("weather")
     weather_rows: dict[datetime, dict[str, Any]] = {}
-    if weather_frame is not None and not weather_frame.empty:
-        for stamp, row in _clip(weather_frame, start, price_end).iterrows():
-            weather_rows[stamp.to_pydatetime()] = {
-                "temperature_c": round(float(row["temperature_c"]), 2),
-                "wind_speed": round(float(row["wind_speed"]), 2),
-                "precipitation": round(float(row["precipitation"]), 2),
-                "wind_generation_estimate": wind.get(stamp),
-                "solar_generation_estimate": solar.get(stamp),
-                "source": f"{WEATHER_PREFIX}{feed.grid_source}",
-            }
+    conditions = {} if weather_frame is None else weather_frame.to_dict("index")
+    # Weather and metered output fail separately: keep whichever arrived.
+    for stamp in sorted({*conditions, *wind, *solar}):
+        if not start <= stamp < price_end:
+            continue
+        seen = conditions.get(stamp, {})
+        weather_rows[stamp.to_pydatetime()] = {
+            **{
+                name: round(float(seen[name]), 2) if name in seen else None
+                for name in ("temperature_c", "wind_speed", "precipitation")
+            },
+            "wind_generation_estimate": wind.get(stamp),
+            "solar_generation_estimate": solar.get(stamp),
+            "source": f"{WEATHER_PREFIX}{feed.grid_source}",
+        }
     demand_rows = {
         stamp.to_pydatetime(): {"demand_mw": value, "source": feed.grid_source}
         for stamp, value in demand.items()
@@ -246,7 +251,12 @@ def populate_market_real_data(
     end = _utc(now or datetime.now(timezone.utc))
     latest = latest_real_price_at(db, market.id)
     oldest = end - timedelta(days=INITIAL_HISTORY_DAYS)
-    start = oldest if latest is None else max(oldest, latest - timedelta(days=REFRESH_OVERLAP_DAYS))
+    has_weather = db.scalar(
+        select(WeatherPoint.id).where(WeatherPoint.market_id == market.id, real_weather()).limit(1)
+    )
+    # Read the whole history again if an earlier load got prices but nothing else.
+    first_load = latest is None or has_weather is None
+    start = oldest if first_load else max(oldest, latest - timedelta(days=REFRESH_OVERLAP_DAYS))
     counts = _store(db, market, feed, start, end)
     _set_status(market, market_data_status(market_code, latest_real_price_at(db, market.id), end))
     db.flush()

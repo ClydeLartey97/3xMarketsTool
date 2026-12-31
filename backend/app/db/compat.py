@@ -29,7 +29,7 @@ def apply_sqlite_compat_migrations(engine: Engine) -> None:
                 connection.execute(text("ALTER TABLE risk_assessment_log ADD COLUMN closed_at DATETIME"))
 
         if "weather_points" in table_names:
-            _allow_nulls(connection, WeatherPoint.__table__, "wind_generation_estimate")
+            _allow_nulls(connection, WeatherPoint.__table__, "temperature_c")
 
         if "events" not in table_names:
             return
@@ -53,7 +53,7 @@ def apply_sqlite_compat_migrations(engine: Engine) -> None:
 
 
 def _allow_nulls(connection, table, column: str) -> None:
-    """SQLite cannot drop NOT NULL, so copy the table (migration 20261231_0005)."""
+    """SQLite cannot drop NOT NULL, so copy the table (migrations 20261231_0005 and _0006)."""
     inspector = inspect(connection)
     existing = {item["name"]: item for item in inspector.get_columns(table.name)}
     if existing[column]["nullable"]:

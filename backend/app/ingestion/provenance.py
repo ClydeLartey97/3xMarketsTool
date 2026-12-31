@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import ColumnElement, select
 
+from app.core.config import get_settings
 from app.models import Alert, DemandPoint, Event, Forecast, NewsArticle, PricePoint, WeatherPoint
 
 # Not "elexon-bmrs": the old loader used that name for prices averaged with an
@@ -42,14 +43,6 @@ REAL_SOURCES: set[str] = {
 # Forecast rows name the data they were built from. Rows without this suffix
 # were built from generated prices.
 FORECAST_TAG = "/real-1"
-
-# Alerts an earlier version inserted by hand at start-up.
-_INVENTED_ALERT_TITLES = (
-    "Spike probability elevated into evening peak",
-    "North Hub outage remains active",
-    "Mid-Atlantic transmission constraint active",
-    "Lower UK wind outlook tightens evening balance",
-)
 
 
 @dataclass(frozen=True)
@@ -128,4 +121,5 @@ def real_events() -> ColumnElement[bool]:
 
 
 def real_alerts() -> ColumnElement[bool]:
-    return Alert.title.not_in(_INVENTED_ALERT_TITLES)
+    """Earlier alerts were typed in, or worked out from generated prices."""
+    return Alert.created_at >= get_settings().real_data_since

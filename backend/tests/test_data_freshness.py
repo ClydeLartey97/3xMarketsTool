@@ -59,3 +59,21 @@ def test_generated_prices_are_never_served(client, db_session) -> None:
     )
     assert risk.status_code == 404
     assert "risk_gbp" not in risk.json()
+
+
+def test_alerts_from_before_the_cut_off_are_not_served(client, db_session, monkeypatch) -> None:
+    from app.core.config import get_settings
+    from app.models import Alert
+    from app.services.alert_service import list_alerts
+
+    market = db_session.scalar(select(Market).where(Market.code == "GB_POWER"))
+    now = datetime.now(timezone.utc)
+    for title, age in (("Old", 2), ("New", 0)):
+        db_session.add(
+            Alert(market_id=market.id, alert_type="spike_risk", title=title, body="", severity="high", created_at=now - timedelta(hours=age))
+        )
+    db_session.commit()
+    monkeypatch.setattr(get_settings(), "real_data_since", now - timedelta(hours=1))
+    titles = {alert.title for alert in list_alerts(db_session, market.id)}
+    assert "New" in titles
+    assert "Old" not in titles

@@ -47,8 +47,8 @@ class WeatherPointRead(BaseModel):
     id: int
     market_id: int
     timestamp: datetime
-    temperature_c: float
-    wind_speed: float
+    temperature_c: float | None
+    wind_speed: float | None
     wind_generation_estimate: Optional[float] = None
     solar_generation_estimate: Optional[float] = None
     precipitation: float

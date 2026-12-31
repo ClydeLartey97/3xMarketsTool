@@ -50,12 +50,13 @@ class WeatherPoint(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     market_id: Mapped[int] = mapped_column(ForeignKey("markets.id"), index=True)
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    temperature_c: Mapped[float] = mapped_column(Float)
-    wind_speed: Mapped[float] = mapped_column(Float)
+    # Weather and metered output come from different sources, so each can be missing.
+    temperature_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    wind_speed: Mapped[float | None] = mapped_column(Float, nullable=True)
     # MW metered by the grid operator; null where it has not been published.
     wind_generation_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)
     solar_generation_estimate: Mapped[float | None] = mapped_column(Float, nullable=True)
-    precipitation: Mapped[float] = mapped_column(Float)
+    precipitation: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str] = mapped_column(String(128))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=datetime.utcnow)
 

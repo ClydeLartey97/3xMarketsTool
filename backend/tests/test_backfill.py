@@ -71,6 +71,29 @@ def test_backfill_can_be_repeated_and_leaves_gaps_empty(db_session, gb) -> None:
     assert {row.wind_generation_estimate for row in weather} == {None}
 
 
+def test_solar_is_kept_when_the_weather_service_is_down(db_session, gb, monkeypatch) -> None:
+    working = feeds.weather
+    monkeypatch.setattr(feeds, "weather", lambda *_: pd.DataFrame(columns=["temperature_c", "wind_speed", "precipitation"], dtype=float))
+    real_data.populate_market_real_data(db_session, gb, "GB_POWER", now=END)
+    db_session.commit()
+
+    def rows():
+        db_session.expire_all()
+        return list(db_session.scalars(select(WeatherPoint).where(WeatherPoint.market_id == gb.id)).all())
+
+    down = rows()
+    assert len(down) == real_data.INITIAL_HISTORY_DAYS * 24
+    assert {(row.temperature_c, row.solar_generation_estimate) for row in down} == {(None, 100.0)}
+
+    # Once it answers again, the same hours are filled in rather than added twice.
+    monkeypatch.setattr(feeds, "weather", working)
+    real_data.populate_market_real_data(db_session, gb, "GB_POWER", now=END)
+    db_session.commit()
+    back = rows()
+    assert len(back) == len(down)
+    assert sum(row.temperature_c == 9.0 for row in back) >= (real_data.REFRESH_OVERLAP_DAYS - 1) * 24
+
+
 def test_a_market_with_no_feed_gets_no_rows(db_session) -> None:
     market = db_session.scalar(select(Market).where(Market.code == "PJM_WESTERN_HUB"))
     db_session.execute(delete(PricePoint).where(PricePoint.market_id == market.id))

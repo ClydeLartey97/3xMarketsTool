@@ -34,7 +34,7 @@ def refresh_alerts_for_market(db: Session, market_id: int) -> list[Alert]:
     )
     existing_titles = set(
         db.scalars(
-            select(Alert.title).where(Alert.market_id == market_id, Alert.created_at >= since)
+            select(Alert.title).where(Alert.market_id == market_id, Alert.created_at >= since, real_alerts())
         ).all()
     )
 
@@ -45,7 +45,7 @@ def refresh_alerts_for_market(db: Session, market_id: int) -> list[Alert]:
                 market_id=market_id,
                 alert_type="spike_risk",
                 title="Spike risk above threshold",
-                body="Forecast spike probability exceeded 35% for at least one upcoming hourly interval.",
+                body="Our forecast puts the chance of a price spike at 35% or more in at least one of the next hours.",
                 severity="high",
             )
         )
@@ -55,8 +55,8 @@ def refresh_alerts_for_market(db: Session, market_id: int) -> list[Alert]:
             Alert(
                 market_id=market_id,
                 alert_type="major_event",
-                title="High-severity structured event active",
-                body="A recent event with high severity is likely influencing local price formation.",
+                title="Serious event in the news",
+                body="We read a recent news story about this market as high severity.",
                 severity="medium",
             )
         )
