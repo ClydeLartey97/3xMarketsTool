@@ -36,6 +36,9 @@ SMARD_WIND_ONSHORE = 4067
 SMARD_WIND_OFFSHORE = 1225
 SMARD_SOLAR = 4068
 SMARD_LOAD = 410
+# Forecasts by the German grid operators, published the evening before.
+SMARD_WIND_ONSHORE_FORECAST = 123
+SMARD_WIND_OFFSHORE_FORECAST = 3791
 
 SE3_AREA = "10Y1001A1001A46L"
 STOCKHOLM = ZoneInfo("Europe/Stockholm")
@@ -157,6 +160,21 @@ def gb_wind(start: datetime, end: datetime) -> pd.Series:
     return _collect("Elexon wind", [lambda w=w: window(*w) for w in _windows(start, end, 6)])
 
 
+def parse_wind_forecast(rows: list[dict[str, Any]]) -> pd.Series:
+    rows = [row for row in rows if row.get("generation") is not None]
+    if not rows:
+        return _empty()
+    index = pd.to_datetime([row["startTime"] for row in rows], utc=True)
+    series = pd.Series([float(row["generation"]) for row in rows], index=index)
+    return series[~series.index.duplicated(keep="last")].sort_index()
+
+
+def gb_wind_forecast(published_by: datetime) -> pd.Series:
+    """Hourly wind forecast for Great Britain as it stood at `published_by`."""
+    params = {"publishTime": _iso(published_by), "format": "json"}
+    return parse_wind_forecast(_get(f"{ELEXON_BASE}/forecast/generation/wind/history", params).json().get("data", []))
+
+
 def gb_demand(start: datetime, end: datetime) -> pd.Series:
     def window(lower: datetime, upper: datetime) -> pd.Series:
         params = {
@@ -221,6 +239,12 @@ def de_wind(start: datetime, end: datetime) -> pd.Series:
     onshore = smard(SMARD_WIND_ONSHORE, start, end)
     offshore = smard(SMARD_WIND_OFFSHORE, start, end)
     # An hour needs both parts; adding only one would understate wind.
+    return (onshore + offshore).dropna()
+
+
+def de_wind_forecast(start: datetime, end: datetime) -> pd.Series:
+    onshore = smard(SMARD_WIND_ONSHORE_FORECAST, start, end)
+    offshore = smard(SMARD_WIND_OFFSHORE_FORECAST, start, end)
     return (onshore + offshore).dropna()
 
 
@@ -423,3 +447,20 @@ def ecb_rates() -> tuple[date, dict[str, float]]:
     if published is None or not {"GBP", "USD"} <= rates.keys():
         raise ValueError("the ECB file did not contain the expected rates")
     return date.fromisoformat(published.group(1)), rates
+
+
+def ecb_daily_rates(whole_history: bool = False) -> pd.DataFrame:
+    """Pounds and dollars per euro by date. The short file covers 90 days."""
+    base = "https://www.ecb.europa.eu/stats/eurofxref"
+    if whole_history:
+        with zipfile.ZipFile(io.BytesIO(_get(f"{base}/eurofxref-hist.zip").content)) as archive:
+            frame = pd.read_csv(archive.open(archive.namelist()[0]), index_col="Date")
+        frame.index = pd.to_datetime(frame.index).date
+        return frame[["GBP", "USD"]].apply(pd.to_numeric, errors="coerce").dropna().sort_index()
+    text = _get(f"{base}/eurofxref-hist-90d.xml").text
+    days: dict[date, dict[str, float]] = {}
+    for stamp, body in re.findall(r'<Cube time="([\d-]+)">(.*?)</Cube>', text, flags=re.S):
+        rates = dict(re.findall(r'currency="([A-Z]{3})" rate="([\d.]+)"', body))
+        if {"GBP", "USD"} <= rates.keys():
+            days[date.fromisoformat(stamp)] = {"GBP": float(rates["GBP"]), "USD": float(rates["USD"])}
+    return pd.DataFrame.from_dict(days, orient="index", columns=["GBP", "USD"]).sort_index()

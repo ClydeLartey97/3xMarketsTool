@@ -1,10 +1,9 @@
 import { PageHeader } from "@/components/page-header";
 import { RadarPanel } from "@/components/radar-panel";
 
-export const revalidate = 0;
-
 export const metadata = { title: "Radar" };
 
+// Static: the browser loads the figures, so the page opens while the backend sleeps.
 export default function RadarPage() {
   return (
     <main>

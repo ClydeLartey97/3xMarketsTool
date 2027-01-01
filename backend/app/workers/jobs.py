@@ -120,6 +120,19 @@ def refresh_all_markets() -> dict[str, Any]:
     return result
 
 
+def refresh_everything() -> dict[str, Any]:
+    """Market data first, then the measurements made from it."""
+    from app.measured.refresh import refresh_measurements
+
+    try:
+        result = refresh_all_markets()
+    finally:
+        # These read their own sources, so they run even if every market failed.
+        with SessionLocal() as db:
+            not_measured = refresh_measurements(db)
+    return {**result, "not_measured": not_measured}
+
+
 def fill_risk_assessment_pnl() -> dict[str, Any]:
     from app.services.risk_calibration import fill_matured_risk_assessment_logs
 

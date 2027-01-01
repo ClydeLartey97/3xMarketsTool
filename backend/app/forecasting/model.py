@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import math
+from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import GradientBoostingRegressor, HistGradientBoostingRegressor
-from sklearn.metrics import mean_absolute_error, mean_squared_error
 
 from app.forecasting.base import ForecastModel
 from app.forecasting.regime import REGIMES, classify_regime
@@ -44,7 +42,7 @@ FEATURE_COLUMNS = [
 
 class GradientBoostingForecastModel(ForecastModel):
     def __init__(self) -> None:
-        self.model = GradientBoostingRegressor(random_state=42)
+        self.model: Any = None
         self.residual_std = 12.0
         self.residual_std_by_regime: dict[str, float] = {regime: self.residual_std for regime in REGIMES}
         self.metrics: dict[str, float] = {}
@@ -54,6 +52,10 @@ class GradientBoostingForecastModel(ForecastModel):
     def _fit(self, frame: pd.DataFrame, has_gaps: bool) -> None:
         """Train on the inputs this market has. Hours with a missing reading are
         given to a model that accepts gaps, never filled in."""
+        # Loaded here because it is slow to load, and showing saved forecasts
+        # does not need it.
+        from sklearn.ensemble import GradientBoostingRegressor, HistGradientBoostingRegressor
+
         self.features = [column for column in FEATURE_COLUMNS if frame[column].notna().any()]
         if has_gaps:
             self.model = HistGradientBoostingRegressor(random_state=42)
@@ -98,8 +100,8 @@ class GradientBoostingForecastModel(ForecastModel):
             true_positive = float((actual_spike & predicted_spike).sum())
             predicted_positive = float(predicted_spike.sum())
             self.metrics = {
-                "mae": round(float(mean_absolute_error(test_frame["price_value"], preds)), 2),
-                "rmse": round(float(math.sqrt(mean_squared_error(test_frame["price_value"], preds))), 2),
+                "mae": round(float(residuals.abs().mean()), 2),
+                "rmse": round(float(np.sqrt((residuals**2).mean())), 2),
                 "directional_accuracy": round(float(direction.mean()), 3),
                 "spike_precision": round(true_positive / predicted_positive, 3) if predicted_positive else 0.0,
             }

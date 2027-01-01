@@ -26,6 +26,8 @@ class Settings(BaseSettings):
         alias="REAL_DATA_SINCE",
     )
     skip_startup_seed: bool = Field(default=False, alias="SKIP_STARTUP_SEED")
+    # Set in the Docker image. Locally, run `alembic upgrade head` yourself.
+    migrate_on_start: bool = Field(default=False, alias="MIGRATE_ON_START")
 
     # Optional Power BI embedded analytics configuration.
     power_bi_tenant_id: str = Field(default="", alias="POWER_BI_TENANT_ID")

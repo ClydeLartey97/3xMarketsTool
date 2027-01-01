@@ -1,5 +1,6 @@
 import logging
 import math
+import time
 from datetime import datetime, timedelta, timezone
 from threading import Lock
 from typing import Any, Optional
@@ -66,6 +67,10 @@ router = APIRouter(dependencies=[Depends(current_user)])
 _DATA_REFRESH_LOCK = Lock()
 _DATA_REFRESH_DUE_AFTER: datetime | None = None
 _DATA_REFRESH_RUNNING = False
+# A refresh uses all of the free server's processor for a few minutes. Waking
+# is usually because someone opened the site, so answer them first.
+_REFRESH_DELAY_SECONDS = 45
+_STARTED = time.monotonic()
 
 
 def _should_schedule_data_refresh() -> bool:
@@ -90,11 +95,12 @@ def _should_schedule_data_refresh() -> bool:
 
 
 def _refresh_data_from_health_ping() -> None:
-    from app.workers.jobs import refresh_all_markets
-
     global _DATA_REFRESH_RUNNING
+    time.sleep(max(0.0, _REFRESH_DELAY_SECONDS - (time.monotonic() - _STARTED)))
+    from app.workers.jobs import refresh_everything
+
     try:
-        result = refresh_all_markets()
+        result = refresh_everything()
         logger.info("Health-triggered data refresh complete: %s", result)
     except Exception as exc:  # noqa: BLE001 - health-triggered refresh must never break health checks
         logger.warning("Health-triggered data refresh failed: %s", exc)

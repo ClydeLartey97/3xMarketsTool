@@ -56,6 +56,29 @@ export function formatUtc(value: string): string {
   }).format(date)} UTC`;
 }
 
+/** "2026-12-31" or a full timestamp as "31 Dec 2026". */
+export function formatDay(value: string): string {
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" }).format(
+    parseUtc(value.length === 10 ? `${value}T00:00:00Z` : value),
+  );
+}
+
+export function formatNumber(value: number, digits = 0): string {
+  return new Intl.NumberFormat("en-GB", { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value);
+}
+
+const STALE_AFTER_MS = 6 * 3_600_000;
+
+/**
+ * `ready`, `stale` or `unavailable`, as the backend works it out. Judged again
+ * here because the page or its data may be a stored copy from hours ago.
+ * `now` comes from `useNow`.
+ */
+export function priceStatus(status: string, lastPriceAt: string | null | undefined, now: number | null): string {
+  if (!lastPriceAt || now === null || status === "unavailable") return status;
+  return now - parseUtc(lastPriceAt).getTime() > STALE_AFTER_MS ? "stale" : "ready";
+}
+
 export function capitalise(value: string): string {
   return value ? value.charAt(0).toUpperCase() + value.slice(1) : value;
 }

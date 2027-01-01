@@ -227,3 +227,40 @@ class AuditLog(Base):
     before_json: Mapped[Optional[dict]] = mapped_column("before", JSON, nullable=True)
     after_json: Mapped[Optional[dict]] = mapped_column("after", JSON, nullable=True)
     signed_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+
+
+class Measurement(Base):
+    """The latest result of one measurement in `app/measured`."""
+
+    __tablename__ = "measurements"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    payload: Mapped[dict] = mapped_column(JSON)
+
+
+class OutageNotice(Base):
+    """An unplanned GB power station outage, as its operator published it on Elexon."""
+
+    __tablename__ = "outage_notices"
+
+    mrid: Mapped[str] = mapped_column(String(128), primary_key=True)
+    company_id: Mapped[str] = mapped_column(String(32), index=True)
+    company: Mapped[str] = mapped_column(String(128))
+    unit: Mapped[str] = mapped_column(String(64))
+    fuel: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    # MW lost and end time as first published.
+    first_mw: Mapped[float] = mapped_column(Float)
+    first_end: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # False if we only ever saw a later revision, so the first estimate is unknown.
+    from_first: Mapped[bool] = mapped_column(Boolean, default=True)
+    # As last published.
+    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    end_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(16))
+    # GB price in the hour before the notice and four hours later, and the usual
+    # change between those hours over the 30 days before. Null if unpublished.
+    price_before: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    price_after: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    usual_change: Mapped[Optional[float]] = mapped_column(Float, nullable=True)

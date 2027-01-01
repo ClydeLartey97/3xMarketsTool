@@ -1,6 +1,4 @@
 import {
-  DashboardData,
-  EventItem,
   ForecastPoint,
   ForecastRunResponse,
   Market,
@@ -145,12 +143,54 @@ async function apiFetch(
   });
 }
 
-async function fetchJson<T>(path: string, cachePolicy: CachePolicy = {}): Promise<T> {
-  const response = await apiFetch(path, {}, cachePolicy);
-  if (!response.ok) {
-    throw new Error(`API request failed for ${path}`);
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
   }
-  return response.json() as Promise<T>;
+}
+
+/** True while it is worth trying again: no connection, or the backend is still waking. */
+export function isWaking(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status >= 502;
+}
+
+/** How often, and for how long, the browser asks again while Render's free backend wakes. */
+export const WAKE_RETRY_MS = 4_000;
+export const WAKE_LIMIT_MS = 3 * 60_000;
+
+async function fetchJson<T>(path: string, cachePolicy: CachePolicy = {}): Promise<T> {
+  const started = Date.now();
+  for (;;) {
+    try {
+      const response = await apiFetch(path, {}, cachePolicy);
+      if (!response.ok) {
+        throw new ApiError(`API request failed for ${path}`, response.status);
+      }
+      return (await response.json()) as T;
+    } catch (error) {
+      if (typeof window === "undefined" || !isWaking(error) || Date.now() - started > WAKE_LIMIT_MS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_MS));
+    }
+  }
+}
+
+const FRESH_BUCKET_MS = 5 * 60_000;
+
+/**
+ * For the browser. The answer may be the CDN's stored copy; `at` is when the
+ * backend gave it, in epoch ms. `fresh` skips copies more than 5 minutes old.
+ */
+export async function fetchAged<T>(path: string, fresh = false): Promise<{ data: T; at: number }> {
+  const bucket = Math.floor(Date.now() / FRESH_BUCKET_MS);
+  const response = await apiFetch(fresh ? `${path}${path.includes("?") ? "&" : "?"}fresh=${bucket}` : path);
+  if (!response.ok) {
+    throw new ApiError(`API request failed for ${path}`, response.status);
+  }
+  const at = Number(response.headers.get("x-data-at")) || Date.now();
+  return { data: (await response.json()) as T, at };
 }
 
 export function getMarkets(cachePolicy: CachePolicy = {}): Promise<Market[]> {
@@ -216,14 +256,6 @@ export type RadarResponse = {
   stale: boolean;
 };
 
-export function getRadar(): Promise<RadarResponse> {
-  return fetchJson<RadarResponse>("/radar");
-}
-
-export function getDashboard(marketCode: string): Promise<DashboardData> {
-  return fetchJson<DashboardData>(`/dashboard/${marketCode}`);
-}
-
 export type DashboardSummary = {
   market: Market;
   latest_forecast: ForecastPoint | null;
@@ -232,14 +264,6 @@ export type DashboardSummary = {
   key_metrics: Record<string, number>;
   data_status: string;
 };
-
-export function getDashboardSummary(
-  marketCode: string,
-  historyHours = 168,
-): Promise<DashboardSummary> {
-  const params = new URLSearchParams({ history_hours: String(historyHours) });
-  return fetchJson<DashboardSummary>(`/dashboard/${marketCode}/summary?${params.toString()}`);
-}
 
 export function getPrices(marketId: number): Promise<PricePoint[]> {
   return fetchJson<PricePoint[]>(`/markets/${marketId}/prices`);
@@ -268,10 +292,6 @@ export function getMarketTimeseries(
 
 export function getForecast(marketId: number): Promise<ForecastPoint[]> {
   return fetchJson<ForecastPoint[]>(`/markets/${marketId}/forecast`);
-}
-
-export function getEvents(marketId?: number): Promise<EventItem[]> {
-  return fetchJson<EventItem[]>(marketId ? `/markets/${marketId}/events` : "/events");
 }
 
 export function getNews(marketId: number): Promise<NewsArticle[]> {
@@ -480,7 +500,7 @@ export async function runRiskAssessment(
     signal: options.signal,
   });
   if (!response.ok) {
-    throw new Error(`risk-assessment failed: ${response.status}`);
+    throw new ApiError(`risk-assessment failed: ${response.status}`, response.status);
   }
   return response.json() as Promise<RiskAssessment>;
 }
@@ -615,32 +635,113 @@ export async function exportRiskAssessment(
   return response.blob();
 }
 
-// E.5 — grid topology + DC-OPF flows for the topology UI.
-export type GridBus = {
-  name: string;
-  load_mw: number;
-  gen_mw: number;
-  gen_max_mw: number;
-  lmp: number;
-  is_reference: boolean;
-  market_code: string | null;
+export type HedgePartner = {
+  market_code: string;
+  market_name: string;
+  /** MWh to sell for each MWh held. */
+  ratio: number;
+  ratio_low: number;
+  ratio_high: number;
+  /** Share of the daily price swings it would have removed, with its 90% range. */
+  cut: number;
+  cut_low: number;
+  cut_high: number;
+  months_helped: number;
+  months: number;
+  days: number;
+  tested_from: string;
+  tested_to: string;
+  useful: boolean;
 };
 
-export type GridEdge = {
-  from_bus: string;
-  to_bus: string;
-  flow_mw: number;
-  limit_mw: number;
-  utilisation: number;
-  binding: boolean;
+export type Hedges = {
+  computed_at: string;
+  window_days: number;
+  min_cut: number;
+  markets: Record<string, HedgePartner[]>;
 };
 
-export type GridFlowsResponse = {
-  buses: GridBus[];
-  edges: GridEdge[];
-  objective_cost: number;
+export type WindEffect = {
+  per_gw: number;
+  per_gw_low: number;
+  per_gw_high: number;
+  error_cut: number;
+  usual_miss: number;
+  big_change_gw: number;
+  big_days: number;
+  big_days_right: number;
+  days: number;
+  tested_from: string;
+  tested_to: string;
+  next: {
+    day: string;
+    wind_gw: number;
+    wind_before_gw: number;
+    change_gw: number;
+    expected_price_change: number;
+    big: boolean;
+    published_price_change: number | null;
+  } | null;
 };
 
-export function getGridFlows(): Promise<GridFlowsResponse> {
-  return fetchJson<GridFlowsResponse>("/grid/flows");
-}
+export type WindEffects = {
+  computed_at: string;
+  window_days: number;
+  markets: Record<string, WindEffect>;
+};
+
+export type Outage = {
+  mrid: string;
+  unit: string;
+  station: string;
+  company: string;
+  fuel: string | null;
+  planned: boolean;
+  mw: number;
+  start: string;
+  end: string | null;
+  price_change: number | null;
+  usual_change: number | null;
+};
+
+export type OutageEffect = {
+  from_mw: number;
+  to_mw: number | null;
+  outages: number;
+  days: number;
+  average: number;
+  low: number;
+  high: number;
+  /** The whole range is on one side of zero. */
+  clear: boolean;
+  rose: number;
+};
+
+export type Outages = {
+  computed_at: string;
+  from: string;
+  to: string;
+  hours_after: number;
+  under_way: Outage[];
+  under_way_count: number;
+  under_way_mw: number;
+  effects: OutageEffect[];
+  record: {
+    min_outages: number;
+    companies: { company: string; outages: number; on_time: number; typical_delay_hours: number | null }[];
+    companies_seen: number;
+    outages: number;
+    on_time: number | null;
+  };
+};
+
+export type NewsFeed = { name: string; url: string; kind: string; articles: number; newest: string | null };
+
+export type GbGrid = {
+  read_at: string;
+  /** Start of each half hour, UTC. */
+  times: string[];
+  boundaries: { code: string; area: string | null; flow_mw: (number | null)[]; limit_mw: (number | null)[] }[];
+  /** Positive is into Britain. */
+  links: { name: string; country: string | null; flow_mw: number; capacity_mw: number | null; at: string }[];
+};

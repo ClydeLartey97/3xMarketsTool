@@ -13,7 +13,7 @@ from app.core.observability import configure_logging
 from app.workers.jobs import (
     compute_radar_snapshot,
     fill_risk_assessment_pnl,
-    refresh_all_markets,
+    refresh_everything,
     run_nightly_backtest,
 )
 
@@ -44,7 +44,7 @@ async def _run_with_retry(ctx: dict[str, Any], label: str, fn: Callable[[], Any]
 
 
 async def refresh_all_markets_job(ctx: dict[str, Any]) -> Any:
-    return await _run_with_retry(ctx, "market_refresh", refresh_all_markets)
+    return await _run_with_retry(ctx, "market_refresh", refresh_everything)
 
 
 async def fill_risk_assessment_pnl_job(ctx: dict[str, Any]) -> Any:

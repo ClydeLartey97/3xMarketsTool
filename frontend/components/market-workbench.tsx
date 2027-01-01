@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalibrationPanel } from "@/components/calibration-panel";
 import { ClientErrorBoundary } from "@/components/client-error-boundary";
 import { EventFeed } from "@/components/event-feed";
+import { HedgePanel } from "@/components/hedge-panel";
 import { NewsBriefs } from "@/components/news-briefs";
 import { PanelMessage } from "@/components/panel-message";
 import { PositionTicket } from "@/components/position-ticket";
@@ -25,16 +26,17 @@ import { RiskSensitivityLadder } from "@/components/risk-sensitivity-ladder";
 import { RiskStickyBar } from "@/components/risk-sticky-bar";
 import { ScenarioCards } from "@/components/scenario-cards";
 import { Tabs, type TabItem } from "@/components/tabs";
+import { hasWindEffect, WindEffectPanel } from "@/components/wind-effect-panel";
 import {
   createDecision,
-  getDashboard,
-  getDashboardSummary,
   getPowerBIEmbedConfig,
   type DashboardSummary,
 } from "@/lib/api";
-import { formatPrice, formatSigned, formatUtc, toneClass } from "@/lib/format";
+import { formatPrice, formatSigned, formatUtc, priceStatus, toneClass } from "@/lib/format";
 import { priceForPnl } from "@/lib/risk-levels";
+import { useLiveData } from "@/lib/use-live-data";
 import { useMarketStream } from "@/lib/use-market-stream";
+import { useNow } from "@/lib/use-now";
 import { useRiskAssessment } from "@/lib/use-risk-assessment";
 import { useTradeInputs } from "@/lib/use-trade-inputs";
 import type { DashboardData, Market, PowerBIEmbedConfig } from "@/types/domain";
@@ -58,12 +60,12 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
   const router = useRouter();
 
   const { inputs, ready, fromOpenPosition, update } = useTradeInputs(market.code, market.id);
-  const { summary, dashboard, failed, reload } = useMarketData(market.code);
-  const prices = dashboard ?? summary;
-  // The page itself can be a few minutes old; the prices it then loads are not.
-  const status = prices?.market.data_status ?? market.data_status;
+  const { prices, dashboard, checking, failed, reload } = useMarketData(market.code);
+  const lastPrice = prices?.recent_prices[prices.recent_prices.length - 1];
+  const now = useNow();
+  const status = priceStatus(prices?.market.data_status ?? market.data_status, lastPrice?.timestamp, now);
   const noPrice = status === "unavailable";
-  const { data: risk, loading, error, retry } = useRiskAssessment({
+  const { data: risk, loading, waking, error, retry } = useRiskAssessment({
     marketCode: market.code,
     ...inputs,
     paused: noPrice || !ready,
@@ -116,12 +118,11 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
     window.scrollTo({ top: Math.max(0, input.getBoundingClientRect().top + window.scrollY - 180) });
   }, []);
 
-  const lastPrice = prices?.recent_prices[prices.recent_prices.length - 1];
-
   const noPriceMessage = <PanelMessage>There is no live price for this market.</PanelMessage>;
   const tabs: TabItem[] = [
     { id: "scenarios", label: "Scenarios", content: noPrice ? noPriceMessage : <ScenarioCards data={risk} loading={loading} onRetry={retry} /> },
     { id: "paths", label: "Simulated paths", content: noPrice ? noPriceMessage : <RiskPathFan data={risk} loading={loading} onRetry={retry} /> },
+    { id: "hedge", label: "Hedge", content: noPrice ? noPriceMessage : <HedgePanel marketCode={market.code} risk={risk} /> },
     {
       id: "model",
       label: "Model inputs",
@@ -146,6 +147,21 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
       label: "News and events",
       content: dashboard ? (
         <div className="space-y-6">
+          {hasWindEffect(market.code) ? (
+            <section>
+              <h3 className="mb-2 text-[13px] font-semibold">Wind</h3>
+              <WindEffectPanel marketCode={market.code} />
+              {market.code === "GB_POWER" ? (
+                <p className="mt-2 text-[13px] text-ink/75">
+                  Power station outages are on the{" "}
+                  <Link href={"/events#outages" as Route} className="text-ink underline underline-offset-2">
+                    Events page
+                  </Link>
+                  .
+                </p>
+              ) : null}
+            </section>
+          ) : null}
           {dashboard.recent_events.length > 0 ? (
             <section>
               <h3 className="mb-2 text-[13px] font-semibold">Events</h3>
@@ -189,6 +205,7 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
           markets={markets}
           price={lastPrice}
           status={status}
+          checking={checking}
           nextHour={prices?.forecasts[0]?.point_estimate ?? prices?.latest_forecast?.point_estimate}
           onChangeMarket={(code) => router.push(`/markets/${code}${window.location.hash}` as Route)}
         />
@@ -201,6 +218,7 @@ export function MarketWorkbench({ markets, market }: { markets: Market[]; market
               fromOpenPosition={fromOpenPosition}
               data={risk}
               loading={loading}
+              waking={waking}
               error={error}
               onRetry={retry}
               noPrice={noPrice}
@@ -250,6 +268,7 @@ function MarketHeading({
   markets,
   price,
   status,
+  checking,
   nextHour,
   onChangeMarket,
 }: {
@@ -257,6 +276,8 @@ function MarketHeading({
   markets: Market[];
   price?: { price_value: number; currency: string; timestamp: string };
   status: string;
+  /** The prices are a stored copy and newer ones are being fetched. */
+  checking: boolean;
   nextHour?: number;
   onChangeMarket: (code: string) => void;
 }) {
@@ -283,7 +304,11 @@ function MarketHeading({
                 {source.label}
               </a>
               . Forecasts are our own.
-              {status === "stale" ? <span className="ml-1.5 text-price-warn">The latest price is out of date.</span> : null}
+              {checking ? (
+                <span className="ml-1.5">Checking for newer prices…</span>
+              ) : status === "stale" ? (
+                <span className="ml-1.5 text-price-warn">The latest price is out of date.</span>
+              ) : null}
             </>
           )}
         </p>
@@ -329,38 +354,26 @@ function Stat({ label, value, children }: { label: string; value: string; childr
 
 /**
  * Prices and forecasts arrive first from the light `summary` call; the full
- * dashboard (news, events) follows.
+ * dashboard (news, events) follows. Either may start as a stored copy, so the
+ * prices shown come from whichever the backend gave last.
  */
 function useMarketData(marketCode: string) {
-  const [summary, setSummary] = useState<DashboardSummary | null>(null);
-  const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    setFailed(false);
-    getDashboardSummary(marketCode)
-      .then((result) => {
-        if (!cancelled) setSummary(result);
-      })
-      .catch(() => {
-        /* The full dashboard carries the same prices. */
-      })
-      .then(() => (cancelled ? null : getDashboard(marketCode)))
-      .then((result) => {
-        if (!cancelled && result) setDashboard(result);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [marketCode, attempt]);
-
-  const reload = useCallback(() => setAttempt((value) => value + 1), []);
-  return { summary, dashboard, failed, reload };
+  const summary = useLiveData<DashboardSummary>(`/dashboard/${marketCode}/summary`);
+  const settled = summary.data !== null || summary.state === "failed";
+  const dashboard = useLiveData<DashboardData>(settled ? `/dashboard/${marketCode}` : null);
+  const reloadSummary = summary.reload;
+  const reloadDashboard = dashboard.reload;
+  const reload = useCallback(() => {
+    reloadSummary();
+    reloadDashboard();
+  }, [reloadSummary, reloadDashboard]);
+  return {
+    prices: dashboard.data && dashboard.at >= summary.at ? dashboard.data : (summary.data ?? dashboard.data),
+    dashboard: dashboard.data,
+    checking: summary.state === "checking",
+    failed: dashboard.state === "failed",
+    reload,
+  };
 }
 
 function useSavePosition(

@@ -81,8 +81,15 @@ function filteredResponseHeaders(source: Headers): Headers {
 // CDN cache so repeat views don't invoke this function or wake the
 // free-tier backend. Anything user-specific (decisions, auth, risk runs)
 // is deliberately absent.
-const CDN_CACHEABLE_PATHS = /^(markets(\/|$)|radar$|events(\/|$)|news(\/|$)|dashboard\/)/;
+const CDN_CACHEABLE_PATHS = /^(markets(\/|$)|radar$|events(\/|$)|news(\/|$)|dashboard\/|measured\/|grid\/gb$)/;
 const CDN_CACHE_SECONDS = 300;
+// After that the CDN still answers with its copy and asks the backend for a new
+// one behind it, for up to a week. So a page opens with the last figures while
+// Render wakes. `DATA_AT` tells the browser how old the copy is; if it is old,
+// `useLiveData` asks again with `?fresh=`, which is a different cache entry.
+const CDN_KEEP_SECONDS = 7 * 24 * 3600;
+const DATA_AT = "x-data-at";
+const FRESH = "fresh";
 
 function isCdnCacheable(request: NextRequest, path: string[], status: number): boolean {
   return (
@@ -112,12 +119,16 @@ async function proxy(request: NextRequest, context: RouteContext): Promise<Respo
 async function proxyToBackend(request: NextRequest, context: RouteContext): Promise<Response> {
   const { path = [] } = await context.params;
   const targetUrl = new URL(`${BACKEND_API_BASE_URL}/${path.join("/")}`);
-  targetUrl.search = request.nextUrl.search;
+  const query = new URLSearchParams(request.nextUrl.search);
+  const wantsFresh = query.has(FRESH);
+  query.delete(FRESH);
+  targetUrl.search = query.toString();
 
   const headers = new Headers(request.headers);
   headers.delete("host");
   headers.delete("content-length");
-  if (!headers.has("authorization")) {
+  // The health check needs no login, and it is what wakes the backend.
+  if (!headers.has("authorization") && path.join("/") !== "health") {
     const token = await getAccessToken();
     if (token) {
       headers.set("authorization", `Bearer ${token}`);
@@ -154,14 +165,17 @@ async function proxyToBackend(request: NextRequest, context: RouteContext): Prom
 
   const responseHeaders = filteredResponseHeaders(response.headers);
   if (isCdnCacheable(request, path, response.status)) {
-    // Browsers revalidate after a minute; the Netlify CDN serves the cached
-    // copy for 5 minutes (plus a stale window while refreshing) so bursts of
-    // traffic cost one backend request instead of one per viewer.
+    // Browsers revalidate after a minute; the CDN serves its copy for 5
+    // minutes, so bursts of traffic cost one backend request instead of one
+    // per viewer. `durable` shares the copy between all of Netlify's servers.
     responseHeaders.set("cache-control", "public, max-age=60");
     responseHeaders.set(
       "netlify-cdn-cache-control",
-      `public, s-maxage=${CDN_CACHE_SECONDS}, stale-while-revalidate=600`,
+      wantsFresh
+        ? `public, durable, s-maxage=${CDN_CACHE_SECONDS}`
+        : `public, durable, s-maxage=${CDN_CACHE_SECONDS}, stale-while-revalidate=${CDN_KEEP_SECONDS}`,
     );
+    responseHeaders.set(DATA_AT, String(Date.now()));
   }
 
   return new Response(response.body, {

@@ -8,6 +8,11 @@ const ENDPOINTS = [
   { method: "GET", path: "/markets/{id}/alerts", desc: "Active alerts" },
   { method: "GET", path: "/dashboard/{code}", desc: "Dashboard data bundle" },
   { method: "GET", path: "/events", desc: "Events across all markets" },
+  { method: "GET", path: "/measured/hedges", desc: "Hedge ratios between markets, tested over the past year" },
+  { method: "GET", path: "/measured/wind", desc: "What wind does to the GB and German price" },
+  { method: "GET", path: "/measured/outages", desc: "GB outages now, past price effects and company records" },
+  { method: "GET", path: "/news/feeds", desc: "News feeds and what kind of publisher each one is" },
+  { method: "GET", path: "/grid/gb", desc: "GB boundary flows and limits, and cable flows" },
   { method: "GET", path: "/integrations/power-bi/embed-config", desc: "Power BI embed config" },
   { method: "POST", path: "/forecasts/run", desc: "Run a forecast for a market" },
   { method: "POST", path: "/articles/ingest", desc: "Ingest an article and extract events" },
@@ -17,9 +22,10 @@ const ENDPOINTS = [
 ];
 
 const SOURCES: Array<[string, string]> = [
-  ["Elexon BMRS", "Great Britain: market index prices, demand and wind"],
+  ["Elexon BMRS", "Great Britain: market index prices, demand, wind, outage notices and cable flows"],
+  ["NESO", "Great Britain: day-ahead boundary flows and limits"],
   ["PV_Live", "Great Britain: solar, estimated by Sheffield Solar"],
-  ["SMARD.de", "Germany: day-ahead prices, demand, wind and solar. France: day-ahead prices"],
+  ["SMARD.de", "Germany: day-ahead prices, demand, wind, wind forecasts and solar. France: day-ahead prices"],
   ["RTE", "France: demand, wind and solar"],
   ["elprisetjustnu.se", "Sweden SE3: day-ahead prices"],
   ["eSett", "Sweden SE3: demand, wind and solar"],

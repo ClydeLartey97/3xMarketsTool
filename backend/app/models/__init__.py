@@ -1,4 +1,4 @@
-from app.models.entities import Alert, AuditLog, DemandPoint, Event, Forecast, Market, NewsArticle, PricePoint, RiskAssessmentLog, User, UserWatchlist, WeatherPoint
+from app.models.entities import Alert, AuditLog, DemandPoint, Event, Forecast, Market, Measurement, NewsArticle, OutageNotice, PricePoint, RiskAssessmentLog, User, UserWatchlist, WeatherPoint
 
 __all__ = [
     "Alert",
@@ -7,7 +7,9 @@ __all__ = [
     "Event",
     "Forecast",
     "Market",
+    "Measurement",
     "NewsArticle",
+    "OutageNotice",
     "PricePoint",
     "RiskAssessmentLog",
     "User",

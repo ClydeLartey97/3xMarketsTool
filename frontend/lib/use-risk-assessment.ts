@@ -10,7 +10,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { getRiskPaths, runRiskAssessment, type RiskAssessment } from "@/lib/api";
+import { getRiskPaths, isWaking, runRiskAssessment, WAKE_LIMIT_MS, WAKE_RETRY_MS, type RiskAssessment } from "@/lib/api";
 import { RISK_SCENARIOS } from "@/lib/risk-scenarios";
 
 export type RiskInputs = {
@@ -25,12 +25,14 @@ export type RiskInputs = {
 type State = {
   data: RiskAssessment | null;
   loading: boolean;
+  /** Loading, and the backend is still starting. */
+  waking: boolean;
   error: string | null;
 };
 
 const DEBOUNCE_MS = 200;
 const CACHE_TTL_MS = 5 * 60_000;
-const IDLE: State = { data: null, loading: false, error: null };
+const IDLE: State = { data: null, loading: false, waking: false, error: null };
 
 /** P&L is linear in position size, so a resize can show instantly. */
 function rescale(data: RiskAssessment, position: number): RiskAssessment {
@@ -81,7 +83,7 @@ export function useRiskAssessment(inputs: RiskInputs): State & { retry: () => vo
     const key = [marketCode, position, direction, horizon].join("|");
     const cached = cacheRef.current.get(key);
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
-      setState({ data: cached.data, loading: false, error: null });
+      setState({ data: cached.data, loading: false, waking: false, error: null });
       return;
     }
 
@@ -93,21 +95,29 @@ export function useRiskAssessment(inputs: RiskInputs): State & { retry: () => vo
         current.market_code === marketCode &&
         current.direction === direction &&
         current.horizon_hours === horizon;
-      return { data: sameTrade ? rescale(current, position) : current, loading: true, error: null };
+      return { data: sameTrade ? rescale(current, position) : current, loading: true, waking: false, error: null };
     });
 
-    const timer = setTimeout(() => {
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout>;
+    const run = () => {
       assess({ marketCode, position, direction, horizon })
         .then((data) => {
           if (cancelled) return;
           cacheRef.current.set(key, { at: Date.now(), data });
-          setState({ data, loading: false, error: null });
+          setState({ data, loading: false, waking: false, error: null });
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           if (cancelled) return;
-          setState({ data: null, loading: false, error: "Couldn't run the assessment." });
+          if (isWaking(error) && Date.now() - started < WAKE_LIMIT_MS) {
+            setState((previous) => ({ ...previous, waking: true }));
+            timer = setTimeout(run, WAKE_RETRY_MS);
+            return;
+          }
+          setState({ data: null, loading: false, waking: false, error: "Couldn't run the assessment." });
         });
-    }, DEBOUNCE_MS);
+    };
+    timer = setTimeout(run, DEBOUNCE_MS);
 
     return () => {
       cancelled = true;

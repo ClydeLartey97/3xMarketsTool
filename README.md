@@ -48,14 +48,16 @@ backend/
     events/           event extraction (heuristic) and impact heuristics
     forecasting/      feature builder, model registry, regime classifier,
                       walk-forward backtest framework, Chronos-Bolt adapter
-    grid/             DC-OPF solver, topology loader
+    grid/             DC-OPF solver, topology loader (switched off)
+    measured/         hedge ratios, wind, outages, GB grid
     ingestion/        published feeds, provenance rules, RSS, market set-up
     models/           SQLAlchemy ORM models
     schemas/          Pydantic request/response models
     services/         market, news, forecast, risk simulator, FX,
                       correlation, deep hedger, calibration, decisions,
                       event analogues, risk ablation
-  data/               grid topology JSON, news training corpus
+  data/               grid topology JSON, news training corpus, first year
+                      of daily prices and outage notices
   models/             deep-hedger weights, LoRA adapter directory
   scripts/            seed, backfill, backtest, risk ablation, topology
                       ingest, deep-hedger training, LoRA fine-tune
@@ -66,7 +68,8 @@ frontend/
                       events, developer, grid)
   components/         market workbench, position ticket, markets table and
                       finder, KLineCharts chart, scenarios, simulated paths,
-                      model inputs, positions, radar, grid topology view,
+                      model inputs, positions, radar, hedges, outages, wind,
+                      GB grid,
                       news / events feeds
   lib/                API client, market-history and risk-assessment hooks,
                       typography tokens
@@ -283,6 +286,8 @@ The dry run validates prompt formatting and writes `backend/models/news_scorer_l
 
 ## Grid Topology
 
+This is the older grid model. It is switched off and is not what the `/grid` page shows.
+
 A canonical 13-bus / 13-line topology covers every priced market. Generate / regenerate the JSON artifact:
 
 ```bash
@@ -312,7 +317,7 @@ This starts:
 - Worker: Redis-backed `arq` process for market refresh, hourly P&L fill, and nightly backtests
 - WebSocket stream: `ws://localhost:8000/ws/markets/{MARKET_CODE}` forwards Redis pub/sub market messages into the browser chart
 
-The backend container runs Alembic migrations before starting Uvicorn. The worker waits for the backend healthcheck so those migrations are complete before jobs run. The frontend uses `API_INTERNAL_BASE_URL` for server-side container calls and defaults browser-side calls to the authenticated Next proxy at `NEXT_PUBLIC_API_BASE_URL=/api/backend`. WebSockets connect through `NEXT_PUBLIC_WS_BASE_URL`. Set `API_BEARER_TOKEN` for a service token, or keep the local demo user credentials for development.
+The backend container runs Alembic migrations when it starts, if the database is behind (`MIGRATE_ON_START=true`). The worker waits for the backend healthcheck so those migrations are complete before jobs run. The frontend uses `API_INTERNAL_BASE_URL` for server-side container calls and defaults browser-side calls to the authenticated Next proxy at `NEXT_PUBLIC_API_BASE_URL=/api/backend`. WebSockets connect through `NEXT_PUBLIC_WS_BASE_URL`. Set `API_BEARER_TOKEN` for a service token, or keep the local demo user credentials for development.
 
 ## Deployment Hardening
 
@@ -394,7 +399,15 @@ The browser never receives the client secret. It only receives the report ID, em
 
 **Grid**
 
-- `GET /api/grid/topology` and `GET /api/grid/flows`: 404 until the grid has sourced data
+- `GET /api/grid/gb`: published flow and limit at each GB boundary, and the flow on each cable abroad
+- `GET /api/grid/topology` and `GET /api/grid/flows`: the older model, 404 until it has sourced data
+
+**Measurements**
+
+- `GET /api/measured/hedges`: hedge ratios between markets, each tested on the next day for a year
+- `GET /api/measured/wind`: what wind has done to the GB and German price, and what the forecast implies
+- `GET /api/measured/outages`: GB outages now, what past ones did to the price, and how often each company's units returned on time
+- `GET /api/news/feeds`: news feeds and what kind of publisher each one is
 
 Example risk request with a cross-zone basis trade:
 
@@ -465,10 +478,10 @@ RSS ingestion pulls recent articles from public energy sources and avoids duplic
 ## Frontend Pages
 
 - `/`: sortable table of every market with spot price, 1h change, 24h trend, next-hour forecast and spike chance. Press `/` anywhere to find a market.
-- `/markets/{marketCode}`: market page. The price chart shows the forecast range and the prices at which the position would make its Risk, Likely and Upside figures. The position ticket (size, direction, horizon, results, model checks, save) stays beside it, or first on phones. Tabs below hold scenarios, simulated paths, model inputs, news and events, positions, and track record.
+- `/markets/{marketCode}`: market page. The price chart shows the forecast range and the prices at which the position would make its Risk, Likely and Upside figures. The position ticket (size, direction, horizon, results, model checks, save) stays beside it, or first on phones. Tabs below hold scenarios, simulated paths, hedges, model inputs, news and events, positions, and track record.
 - `/positions`: every saved position with its combined risk. Close, reopen or delete from here.
-- `/grid`: switched off until its plant and line figures come from published data.
-- `/events`: all structured market events.
+- `/grid`: how full each point on the GB grid is this half hour, and the cables to other countries.
+- `/events`: news events, GB power station outages, the effect of wind, and how far to rely on each source.
 - `/developer`: API endpoint and platform notes.
 
 ## Validation

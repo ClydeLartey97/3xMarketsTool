@@ -21,37 +21,37 @@ ENERGY_RSS_FEEDS = [
         "key": "eia_today",
         "url": "https://www.eia.gov/rss/todayinenergy.xml",
         "name": "EIA Today in Energy",
-        "label": "Official — US EIA",
+        "kind": "Government agency",
     },
     {
         "key": "utility_dive",
         "url": "https://www.utilitydive.com/feeds/news/",
         "name": "Utility Dive",
-        "label": "Tier 2 specialist",
+        "kind": "Trade press",
     },
     {
         "key": "power_mag",
         "url": "https://www.powermag.com/feed/",
         "name": "POWER Magazine",
-        "label": "Tier 2 specialist",
+        "kind": "Trade press",
     },
     {
         "key": "canary_media",
         "url": "https://www.canarymedia.com/feed.rss",
         "name": "Canary Media",
-        "label": "Tier 2 specialist",
+        "kind": "Trade press",
     },
     {
         "key": "nrel_news",
         "url": "https://www.nrel.gov/rss/news.xml",
         "name": "NREL News",
-        "label": "Official — US national lab",
+        "kind": "National laboratory",
     },
     {
         "key": "renewableenergyworld",
         "url": "https://www.renewableenergyworld.com/feed/",
         "name": "Renewable Energy World",
-        "label": "Tier 2 specialist",
+        "kind": "Trade press",
     },
 ]
 

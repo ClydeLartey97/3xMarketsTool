@@ -43,6 +43,8 @@ export type PositionTicketProps = {
   fromOpenPosition: boolean;
   data: RiskAssessment | null;
   loading: boolean;
+  /** Loading, and the backend is still starting. */
+  waking: boolean;
   error: string | null;
   onRetry: () => void;
   /** No published price to assess this market with. */
@@ -61,6 +63,7 @@ export function PositionTicket({
   fromOpenPosition,
   data,
   loading,
+  waking,
   error,
   onRetry,
   noPrice,
@@ -210,6 +213,11 @@ export function PositionTicket({
             ))}
           </dl>
         )}
+        {waking && !noPrice ? (
+          <p className="mt-3 text-[12px] text-ink/65">
+            The data service is starting, which takes about a minute. The figures will appear on their own.
+          </p>
+        ) : null}
         {error ? (
           <p role="alert" className="mt-3 text-[12px] text-price-dn">
             {error}{" "}

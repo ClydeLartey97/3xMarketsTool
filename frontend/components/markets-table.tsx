@@ -6,11 +6,13 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { Sparkline } from "@/components/sparkline";
-import { getMarketsOverview, type MarketOverviewItem } from "@/lib/api";
-import { formatPercent, formatSigned, formatUtc, parseUtc, toneClass } from "@/lib/format";
+import type { MarketOverviewItem } from "@/lib/api";
+import { formatPercent, formatSigned, formatUtc, parseUtc, priceStatus, toneClass } from "@/lib/format";
+import { useLiveData } from "@/lib/use-live-data";
+import { useNow } from "@/lib/use-now";
 import type { Market } from "@/types/domain";
 
 type SortKey = "name" | "region" | "spot" | "change" | "average" | "next" | "spike" | "updated";
@@ -20,6 +22,7 @@ type Row = {
 };
 
 const HOUR_MS = 3_600_000;
+const NO_ENTRIES: MarketOverviewItem[] = [];
 
 function sortValue({ market, entry }: Row, key: SortKey): string | number | null {
   switch (key) {
@@ -64,12 +67,6 @@ const COLUMNS: Array<{ key: SortKey | "trend"; label: string; className: string;
   { key: "updated", label: "Last price", className: "hidden text-right xl:table-cell" },
 ];
 
-// The page is cached, so after a quiet spell the copy a visitor gets can be
-// hours old. Older than this, the browser fetches the current prices itself.
-const FRESH_FOR_MS = 10 * 60_000;
-const RETRY_MS = 8_000;
-const GIVE_UP_MS = 3 * 60_000;
-
 type Props = {
   overview: MarketOverviewItem[];
   /** When the server built this copy, in epoch ms. 0 if it has no prices. */
@@ -78,39 +75,13 @@ type Props = {
 
 export function MarketsTable({ overview, renderedAt }: Props) {
   const router = useRouter();
-  const [entries, setEntries] = useState(overview);
-  const [refresh, setRefresh] = useState<"idle" | "running" | "failed">("idle");
+  const live = useLiveData<MarketOverviewItem[]>(
+    "/markets/overview",
+    overview.length > 0 ? { data: overview, at: renderedAt } : undefined,
+  );
+  const entries = live.data ?? NO_ENTRIES;
+  const now = useNow();
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: "name", descending: false });
-
-  useEffect(() => {
-    if (overview.length > 0) setEntries(overview);
-    if (overview.length > 0 && Date.now() - renderedAt < FRESH_FOR_MS) {
-      setRefresh("idle");
-      return;
-    }
-    // Keep trying while Render's free backend wakes, which takes about a minute.
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const started = Date.now();
-    const load = async () => {
-      try {
-        const items = await getMarketsOverview();
-        if (cancelled) return;
-        setEntries(items);
-        setRefresh("idle");
-      } catch {
-        if (cancelled) return;
-        if (Date.now() - started > GIVE_UP_MS) setRefresh("failed");
-        else timer = setTimeout(load, RETRY_MS);
-      }
-    };
-    setRefresh("running");
-    void load();
-    return () => {
-      cancelled = true;
-      if (timer) clearTimeout(timer);
-    };
-  }, [overview, renderedAt]);
 
   const rows = useMemo(
     () =>
@@ -141,11 +112,11 @@ export function MarketsTable({ overview, renderedAt }: Props) {
         <h1 className="text-lg font-semibold">Markets</h1>
         <p className="text-[12px] text-ink/60">
           Prices per MWh.{newest ? ` Last price ${formatUtc(newest)}.` : ""} Updates every 3 hours.
-          {refresh === "running" && entries.length > 0 ? " Checking for newer prices…" : ""}
+          {live.state === "checking" ? " Checking for newer prices…" : ""}
         </p>
       </div>
 
-      {refresh === "failed" ? (
+      {live.state === "failed" ? (
         <p role="alert" className="mb-3 text-[13px] text-price-dn">
           {entries.length > 0
             ? "Couldn't load newer prices. These are the last ones received."
@@ -195,7 +166,7 @@ export function MarketsTable({ overview, renderedAt }: Props) {
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 && refresh !== "failed" ? (
+            {rows.length === 0 && live.state !== "failed" ? (
               <tr>
                 <td colSpan={COLUMNS.length} className="px-3 py-6 text-ink/65">
                   Loading prices. This can take about a minute if the data service has been idle.
@@ -205,6 +176,7 @@ export function MarketsTable({ overview, renderedAt }: Props) {
             {rows.map(({ market, entry }) => {
               const href = `/markets/${market.code}` as Route;
               const spike = entry.spike_probability;
+              const status = priceStatus(market.data_status, entry.last_price_at, now);
               const behind =
                 newest && entry.last_price_at
                   ? parseUtc(newest).getTime() - parseUtc(entry.last_price_at).getTime() > 3 * HOUR_MS
@@ -223,9 +195,9 @@ export function MarketsTable({ overview, renderedAt }: Props) {
                     <Link href={href} className="text-ink hover:underline" onClick={(event) => event.stopPropagation()}>
                       {market.name}
                     </Link>
-                    {market.data_status === "unavailable" ? (
+                    {status === "unavailable" ? (
                       <span className="ml-2 whitespace-nowrap text-[12px] text-ink/60">No live price</span>
-                    ) : market.data_status === "stale" ? (
+                    ) : status === "stale" ? (
                       <span className="ml-2 whitespace-nowrap text-[12px] text-price-warn">Out of date</span>
                     ) : null}
                   </td>

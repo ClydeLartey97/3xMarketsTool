@@ -5,18 +5,14 @@
  */
 import type { Route } from "next";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect } from "react";
 
 import { PanelMessage } from "@/components/panel-message";
-import { getRadar, type RadarItem, type RadarResponse } from "@/lib/api";
+import type { RadarItem, RadarResponse } from "@/lib/api";
 import { capitalise, formatGbp, formatUtc, toneClass } from "@/lib/format";
+import { useLiveData } from "@/lib/use-live-data";
 import { useMarketStream } from "@/lib/use-market-stream";
 import { marketHref } from "@/lib/use-trade-inputs";
-
-// Refresh even if the live stream is unavailable. The worker only rescans
-// every ~30 min and pushes `radar_updated` over the stream, so this is a
-// safety net, not the live path — keep it slow to spare quota.
-const RADAR_POLL_MS = 300_000;
 
 /** Same as RADAR_UNIT_POSITION_GBP in the backend. */
 const SCAN_POSITION = 100_000;
@@ -41,51 +37,17 @@ const CALIBRATION_NOTE: Record<string, string> = {
 };
 
 export function RadarPanel() {
-  const [data, setData] = useState<RadarResponse | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const mounted = useRef(true);
-
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const result = await getRadar();
-      if (!mounted.current) return;
-      setData(result);
-      setFailed(false);
-    } catch {
-      if (mounted.current) setFailed(true);
-    } finally {
-      if (mounted.current) setRefreshing(false);
-    }
-  }, []);
-
-  // Polls are skipped while the tab is hidden; returning to it catches up.
-  useEffect(() => {
-    mounted.current = true;
-    void refresh();
-    const id = setInterval(() => {
-      if (!document.hidden) void refresh();
-    }, RADAR_POLL_MS);
-    const onVisible = () => {
-      if (!document.hidden) void refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      mounted.current = false;
-      clearInterval(id);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [refresh]);
+  const { data, state, reload } = useLiveData<RadarResponse>("/radar");
+  const refreshing = state === "loading" || state === "checking";
 
   const { lastMessage } = useMarketStream("ALL");
   useEffect(() => {
-    if (lastMessage?.type === "radar_updated") void refresh();
-  }, [lastMessage, refresh]);
+    if (lastMessage?.type === "radar_updated") reload();
+  }, [lastMessage, reload]);
 
   if (!data) {
-    return failed ? (
-      <PanelMessage onRetry={refresh}>Couldn&apos;t run the scan. The data service may still be starting.</PanelMessage>
+    return state === "failed" ? (
+      <PanelMessage onRetry={reload}>Couldn&apos;t run the scan. The data service may still be starting.</PanelMessage>
     ) : (
       <PanelMessage>Scanning every market. The first scan can take a minute.</PanelMessage>
     );
@@ -99,10 +61,13 @@ export function RadarPanel() {
           {data.failed.length > 0 ? `, ${data.failed.length} skipped` : ""}
           {data.no_live_price?.length ? `. ${data.no_live_price.length} more have no live price` : ""}
         </span>
-        {failed ? <span className="text-price-warn">Last refresh failed, showing the earlier scan</span> : null}
+        {state === "checking" ? <span>Checking for a newer scan…</span> : null}
+        {state === "failed" ? (
+          <span className="text-price-warn">Last refresh failed, showing the earlier scan</span>
+        ) : null}
         <button
           type="button"
-          onClick={() => void refresh()}
+          onClick={reload}
           disabled={refreshing}
           className="h-7 rounded border border-seam px-2.5 text-ink/75 hover:border-seam-hi hover:text-ink disabled:opacity-60"
         >

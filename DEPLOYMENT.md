@@ -22,7 +22,7 @@ Netlify dashboards only — never in git.
 
 The database used to be Neon Free. On 26 Nov 2026 Neon refused all connections
 with `Your account or project has exceeded the quota`, which made every Render
-deploy fail (`alembic upgrade head` runs on start-up) and every login return 500,
+deploy fail (migrations run on start-up) and every login return 500,
 so the live site showed no data. The database was moved to Supabase Free.
 
 What was burning the quota: Render polls `/api/health` every few seconds, each
@@ -35,6 +35,23 @@ around the clock. Fixes now in the code and config:
   to check connectivity on demand; it returns `ok` or `error: <ExceptionClass>`.
 - `DATA_REFRESH_INTERVAL_MINUTES=180` on Render to refresh market data every
   3 hours instead of every 30 minutes.
+
+### Waking from sleep
+
+Render's free plan stops the backend after about 15 minutes without a visit. No
+code can avoid that, so the site is built to open without it and to wake it
+quickly:
+
+- Every page except Power BI is static, so Netlify serves it at once.
+- The proxy (`frontend/app/api/backend/[...path]/route.ts`) lets Netlify keep its
+  last copy of the read-only endpoints for a week. The browser shows that copy,
+  says so if it is over 10 minutes old, and swaps in newer figures when the
+  backend answers (`frontend/lib/use-live-data.ts`). A deploy clears the copies.
+- Opening any page calls `/api/health` straight away to start the wake.
+- The container runs one server process, compiles its code when the image is
+  built, and loads Alembic only if the database is behind
+  (`backend/app/db/migrate.py`). scikit-learn loads on the first forecast run.
+- After a wake, the data refresh waits 45 seconds so the visitor is served first.
 
 ## 1. Create The Database
 
@@ -51,8 +68,8 @@ postgresql://postgres.<project-ref>:<password>@aws-0-us-east-1.pooler.supabase.c
   `Network is unreachable`.
 - Replace `[YOUR-DATABASE-PASSWORD]` including the square brackets. Passwords
   with `@ # / :` must be percent-encoded; letters and numbers only is simplest.
-- The backend creates its own tables (`alembic upgrade head` in the Docker
-  command) and loads 45 days of published prices on first start, so an empty
+- The backend creates its own tables (`MIGRATE_ON_START=true`, set in the
+  Dockerfile) and loads 45 days of published prices on first start, so an empty
   database is fine. `DEMO_MODE` and `EIA_API_KEY` are no longer read.
 
 Any Postgres works: the backend accepts the URL through `DATABASE_URL` and

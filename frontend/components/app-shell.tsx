@@ -3,7 +3,7 @@
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { MarketFinder } from "@/components/market-finder";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -13,6 +13,7 @@ const navItems = [
   { href: "/positions", label: "Positions" },
   { href: "/radar", label: "Radar" },
   { href: "/events", label: "Events" },
+  { href: "/grid", label: "Grid" },
   { href: "/developer", label: "API" },
 ] as const satisfies ReadonlyArray<{ href: Route; label: string }>;
 
@@ -24,6 +25,12 @@ function isActive(pathname: string, href: string): boolean {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+
+  // Start waking the backend as soon as any page opens, so it is ready sooner
+  // for whatever the visitor does next.
+  useEffect(() => {
+    fetch("/api/backend/health", { cache: "no-store" }).catch(() => {});
+  }, []);
 
   return (
     <div className="min-h-screen bg-bg text-ink">
