@@ -53,6 +53,9 @@ quickly:
   (`backend/app/db/migrate.py`). scikit-learn loads on the first forecast run.
 - After a wake, the data refresh waits 45 seconds so the visitor is served first.
 
+`npm run build` tries twice. Next.js downloads the fonts from Google during the
+build, and a failed download stops it (this blocked a deploy on 1 Jan 2027).
+
 ## 1. Create The Database
 
 Create a Supabase project (pick the region closest to Render, e.g. US East).

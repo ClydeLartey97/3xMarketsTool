@@ -6,7 +6,7 @@
     "dev": "npm run build && next start --hostname 127.0.0.1 -p 3000",
     "dev:hot": "next dev --webpack --hostname 127.0.0.1 -p 3000",
     "dev:clean": "node -e \"require('fs').rmSync('.next', { recursive: true, force: true })\" && npm run dev",
-    "build": "node scripts/wake-backend.mjs && next build --webpack",
+    "build": "node scripts/wake-backend.mjs && (next build --webpack || next build --webpack)",
     "start": "next start --hostname 127.0.0.1 -p 3000",
     "start:clean": "node -e \"require('fs').rmSync('.next', { recursive: true, force: true })\" && next build --webpack && next start --hostname 127.0.0.1 -p 3000",
     "lint": "eslint app components lib types --max-warnings=0 --cache --cache-location node_modules/.cache/eslint/",
