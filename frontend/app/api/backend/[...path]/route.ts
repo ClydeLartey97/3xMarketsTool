@@ -175,6 +175,9 @@ async function proxyToBackend(request: NextRequest, context: RouteContext): Prom
         ? `public, durable, s-maxage=${CDN_CACHE_SECONDS}`
         : `public, durable, s-maxage=${CDN_CACHE_SECONDS}, stale-while-revalidate=${CDN_KEEP_SECONDS}`,
     );
+    // Without this, Netlify's Next.js plugin ignores the query string, so every
+    // date range of a chart, and `?fresh=`, would share one stored copy.
+    responseHeaders.set("netlify-vary", "query");
     responseHeaders.set(DATA_AT, String(Date.now()));
   }
 
